@@ -27,9 +27,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
     const db = client.db("LocalChefBazaarDB");
-
     const collections = {
       users: db.collection("users"),
       meals: db.collection("meals"),
@@ -87,14 +85,10 @@ async function run() {
     app.get("/", (req, res) => {
       res.send("LocalChefBazaar Server is running!");
     });
-
-    app.listen(port, () => {
-      console.log(`Server is running on port ${port}`);
-    });
   } catch (err) {
     console.error("MongoDB connection error:", err);
     process.exit(1);
   }
 }
 
-run();
+module.exports = app;
