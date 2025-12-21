@@ -7,7 +7,7 @@ module.exports = (getDb) => {
       const user = await db.users.findOne({ email: email });
 
       if (!user) {
-        return res.status(404).send({ message: "User not found" });
+        return res.status(200).send(null);
       }
 
       res.send(user);
@@ -16,7 +16,6 @@ module.exports = (getDb) => {
       res.status(500).send({ message: "Server error fetching user" });
     }
   };
-
   const checkRole = (requiredRole) => async (req, res, next) => {
     const db = getCollections();
 
