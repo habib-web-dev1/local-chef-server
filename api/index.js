@@ -8,14 +8,15 @@ require("dotenv").config();
 // const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
+app.use(express.json());
 app.use(cookieParser());
 app.use(
   cors({
     origin: ["https://local-chef-client.vercel.app", "http://localhost:5173"],
     credentials: true,
+    optionsSuccessStatus: 200,
   })
 );
-app.use(express.json());
 
 const client = new MongoClient(uri, {
   serverApi: {
@@ -27,7 +28,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
+    // await client.connect();
     const db = client.db("LocalChefBazaarDB");
     const collections = {
       users: db.collection("users"),
@@ -43,7 +44,7 @@ async function run() {
 
     const verifyToken = (req, res, next) => {
       const token = req.cookies?.token;
-
+      console.log("Token detected in verifyToken:", !!token);
       if (!token) {
         return res.status(401).send({ message: "No token provided" });
       }
