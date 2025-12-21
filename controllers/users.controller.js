@@ -106,7 +106,7 @@ module.exports = (getDb) => {
   const updateProfile = async (req, res) => {
     const db = getCollections();
     const { displayName, photoURL, bio, address } = req.body;
-    const userEmail = req.user.email; // Extracted from verified JWT token
+    const userEmail = req.user.email;
 
     try {
       const user = await db.users.findOne({ email: userEmail });
@@ -127,7 +127,6 @@ module.exports = (getDb) => {
         updateFields["chefDetails.bio"] = bio;
       }
 
-      // --- REPLACE YOUR OLD findOneAndUpdate LOGIC WITH THIS ---
       const result = await db.users.findOneAndUpdate(
         { email: userEmail },
         { $set: updateFields },
