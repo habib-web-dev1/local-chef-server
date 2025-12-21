@@ -15,9 +15,8 @@ const corsOptions = {
     process.env.CLIENT_URL,
   ].filter(Boolean),
   credentials: true,
-  optionSuccessStatus: 200,
 };
-app.use(cors(corsOptions));
+app.options("(.*)", cors(corsOptions));
 app.use(express.json());
 app.use(cookieParser());
 app.options("*", cors(corsOptions));
