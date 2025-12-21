@@ -19,7 +19,7 @@ const corsOptions = {
 app.options("(.*)", cors(corsOptions));
 app.use(express.json());
 app.use(cookieParser());
-app.options("*", cors(corsOptions));
+
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
