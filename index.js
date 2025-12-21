@@ -27,7 +27,9 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
+    await client.connect();
     const db = client.db("LocalChefBazaarDB");
+
     const collections = {
       users: db.collection("users"),
       meals: db.collection("meals"),
@@ -57,11 +59,10 @@ async function run() {
     };
 
     const getDb = () => collections;
-    const dependencies = { getDb, verifyToken };
+    const dependencies = { getDb, verifyToken }; //
     const authRoutes = require("./routes/auth.route");
     const mealsController = require("./controllers/meals.controller")(getDb);
     const { updateMealRating } = mealsController;
-
     const userRoutes = require("./routes/users.route")(dependencies);
     const mealRoutes = require("./routes/meals.route")(dependencies);
     const orderRoutes = require("./routes/orders.route")(dependencies);
@@ -81,9 +82,12 @@ async function run() {
     app.use("/favorites", favoriteRoutes);
     app.use("/admin", adminRoutes);
     app.use("/payment", paymentRoutes);
-
     app.get("/", (req, res) => {
       res.send("LocalChefBazaar Server is running!");
+    });
+
+    app.listen(port, () => {
+      console.log(`Server is running on port ${port}`);
     });
   } catch (err) {
     console.error("MongoDB connection error:", err);
@@ -91,4 +95,4 @@ async function run() {
   }
 }
 
-module.exports = app;
+run();
