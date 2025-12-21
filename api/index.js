@@ -27,7 +27,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    client.connect();
+    await client.connect();
     const db = client.db("LocalChefBazaarDB");
     const collections = {
       users: db.collection("users"),

@@ -106,12 +106,12 @@ module.exports = (getDb) => {
   const updateProfile = async (req, res) => {
     const db = getCollections();
     const { displayName, photoURL, bio, address } = req.body;
-    const userEmail = req.user.email;
+    const userEmail = req.user.email; // Extracted from verified JWT token
 
     try {
       const user = await db.users.findOne({ email: userEmail });
-
       if (!user) return res.status(404).send({ message: "User not found" });
+
       const updateFields = {
         displayName,
         photoURL,
@@ -119,6 +119,7 @@ module.exports = (getDb) => {
         updatedAt: new Date(),
       };
 
+      // Handle bio for Chefs or Admins
       if (
         (user.role === "chef" || user.role === "admin") &&
         bio !== undefined
@@ -126,14 +127,24 @@ module.exports = (getDb) => {
         updateFields["chefDetails.bio"] = bio;
       }
 
+      // --- REPLACE YOUR OLD findOneAndUpdate LOGIC WITH THIS ---
       const result = await db.users.findOneAndUpdate(
         { email: userEmail },
         { $set: updateFields },
         { returnDocument: "after" }
       );
 
-      const updatedUser = result.value || result;
+      // Vercel / MongoDB Node Driver 6.x fix
+      const updatedUser = result.value ? result.value : result;
+
+      if (!updatedUser) {
+        return res
+          .status(404)
+          .send({ message: "Update failed, user not found" });
+      }
+
       res.send({ message: "Profile updated", user: updatedUser });
+      // -------------------------------------------------------
     } catch (error) {
       console.error("Update Error:", error);
       res.status(500).send({ message: "Update failed" });
