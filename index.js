@@ -8,15 +8,19 @@ require("dotenv").config();
 const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
+const corsOptions = {
+  origin: [
+    "https://local-chef-client.vercel.app",
+    "http://localhost:5173",
+    process.env.CLIENT_URL,
+  ].filter(Boolean),
+  credentials: true,
+  optionSuccessStatus: 200,
+};
+app.use(cors(corsOptions));
 app.use(express.json());
-app.use(
-  cors({
-    origin: [process.env.CLIENT_URL],
-    credentials: true,
-  })
-);
 app.use(cookieParser());
-
+app.options("*", cors(corsOptions));
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
