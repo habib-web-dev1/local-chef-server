@@ -5,15 +5,16 @@ const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
-const port = process.env.PORT || 5000;
+// const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
-const corsOptions = {
-  origin: "*",
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "DELETE"],
-};
-app.options("", cors(corsOptions));
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+  })
+);
 app.use(express.json());
 app.use(cookieParser());
 
@@ -27,9 +28,8 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    // await client.connect();
+    client.connect();
     const db = client.db("LocalChefBazaarDB");
-
     const collections = {
       users: db.collection("users"),
       meals: db.collection("meals"),
@@ -60,19 +60,19 @@ async function run() {
 
     const getDb = () => collections;
     const dependencies = { getDb, verifyToken }; //
-    const authRoutes = require("./routes/auth.route");
-    const mealsController = require("./controllers/meals.controller")(getDb);
+    const authRoutes = require("../routes/auth.route");
+    const mealsController = require("../controllers/meals.controller")(getDb);
     const { updateMealRating } = mealsController;
-    const userRoutes = require("./routes/users.route")(dependencies);
-    const mealRoutes = require("./routes/meals.route")(dependencies);
-    const orderRoutes = require("./routes/orders.route")(dependencies);
-    const reviewRoutes = require("./routes/reviews.route")(
+    const userRoutes = require("../routes/users.route")(dependencies);
+    const mealRoutes = require("../routes/meals.route")(dependencies);
+    const orderRoutes = require("../routes/orders.route")(dependencies);
+    const reviewRoutes = require("../routes/reviews.route")(
       dependencies,
       updateMealRating
     );
-    const favoriteRoutes = require("./routes/favorites.route")(dependencies);
-    const adminRoutes = require("./routes/admin.route")(dependencies);
-    const paymentRoutes = require("./routes/payment.route")(dependencies);
+    const favoriteRoutes = require("../routes/favorites.route")(dependencies);
+    const adminRoutes = require("../routes/admin.route")(dependencies);
+    const paymentRoutes = require("../routes/payment.route")(dependencies);
 
     app.use("/auth", authRoutes);
     app.use("/users", userRoutes);
@@ -86,9 +86,9 @@ async function run() {
       res.send("LocalChefBazaar Server is running!");
     });
 
-    app.listen(port, () => {
-      console.log(`Server is running on port ${port}`);
-    });
+    // app.listen(port, () => {
+    //   console.log(`Server is running on port ${port}`);
+    // });
   } catch (err) {
     console.error("MongoDB connection error:", err);
     process.exit(1);
@@ -96,3 +96,4 @@ async function run() {
 }
 
 run();
+module.exports = app;
