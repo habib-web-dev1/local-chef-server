@@ -9,14 +9,11 @@ const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
 const corsOptions = {
-  origin: [
-    "https://local-chef-client.vercel.app",
-    "http://localhost:5173",
-    process.env.CLIENT_URL,
-  ].filter(Boolean),
+  origin: "*",
   credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE"],
 };
-app.options("(.*)", cors(corsOptions));
+app.use("(.*)", cors(corsOptions));
 app.use(express.json());
 app.use(cookieParser());
 
