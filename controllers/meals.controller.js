@@ -1,6 +1,10 @@
+// local-chef-server/controllers/meals.controller.js (CORRECTED STRUCTURE)
+
+// The entire file must be exported as a function that accepts 'getDb'
 module.exports = (getDb) => {
+  // --- Helper function to recalculate meal rating ---
   const updateMealRating = async (mealId) => {
-    const db = getDb();
+    const db = getDb(); // Correct access
     const reviewsCollection = db.reviews;
     const mealsCollection = db.meals;
     const { ObjectId } = db;
@@ -42,6 +46,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // POST /api/meals - Create a new meal
   const createMeal = async (req, res) => {
     const db = getDb();
     const {
@@ -53,10 +58,10 @@ module.exports = (getDb) => {
       portion,
       ingredients,
       estimatedDeliveryTime,
-      chef,
+      chef, // <--- Get the nested object
     } = req.body;
 
-    const dbUser = req.dbUser;
+    const dbUser = req.dbUser; // From verifyChef middleware
     if (dbUser?.status === "fraud") {
       return res.status(403).send({
         success: false,
@@ -78,7 +83,7 @@ module.exports = (getDb) => {
           uid: dbUser?.uid || chef?.uid,
           name: dbUser?.displayName || chef?.name,
           email: dbUser?.email || chef?.email,
-          chefId: dbUser?.chefId || chef?.chefId || "N/A",
+          chefId: dbUser?.chefId || chef?.chefId || "N/A", // From Admin approval
         },
         status: "available",
         rating: 0,
@@ -92,9 +97,9 @@ module.exports = (getDb) => {
       res.status(500).send({ success: false, message: "Server error" });
     }
   };
-
+  // GET /api/meals - Public list with search, sort, and pagination
   const getAllMeals = async (req, res) => {
-    const db = getDb();
+    const db = getDb(); // Correct access
     const mealsCollection = db.meals;
     const {
       page = 1,
@@ -104,6 +109,7 @@ module.exports = (getDb) => {
       order = "desc",
     } = req.query;
 
+    // ... (rest of getAllMeals logic, unchanged)
     const limitInt = parseInt(limit);
     const pageInt = parseInt(page);
 
@@ -122,6 +128,13 @@ module.exports = (getDb) => {
         .toArray();
 
       const count = await mealsCollection.countDocuments(query);
+
+      // res.send({
+      //   meals,
+      //   totalPages: Math.ceil(count / limitInt),
+      //   currentPage: pageInt,
+      //   totalItems: count,
+      // });
       res.send({
         meals,
         totalPages: Math.ceil(count / limitInt),
@@ -133,6 +146,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // GET /api/meals/:id - Get single meal details
   const getMealDetails = async (req, res) => {
     const db = getDb();
     const mealsCollection = db.meals;
@@ -158,11 +172,15 @@ module.exports = (getDb) => {
     }
   };
 
+  // GET /api/meals/my-meals - Get all meals created by the chef (Requires verifyChef)
+  // local-chef-server/controllers/meals.controller.js
+
   const getChefsMeals = async (req, res) => {
     const db = getDb();
     const mealsCollection = db.meals;
 
     try {
+      // Extract email from the decoded token (verifyToken middleware)
       const chefEmail = req.user?.email;
 
       if (!chefEmail) {
@@ -170,18 +188,22 @@ module.exports = (getDb) => {
           .status(401)
           .send({ message: "Unauthorized: No email in token" });
       }
+
+      // Query by email to ensure we get exactly this chef's meals
       const query = { "chef.email": chefEmail };
 
       const meals = await mealsCollection
         .find(query)
         .sort({ createdAt: -1 })
         .toArray();
+
       res.send(meals);
     } catch (error) {
       res.status(500).send({ message: "Failed to fetch meals" });
     }
   };
 
+  // PATCH /api/meals/:id - Update a meal (Requires verifyChef)
   const updateMeal = async (req, res) => {
     const db = getDb();
     const { ObjectId } = db;
@@ -189,13 +211,17 @@ module.exports = (getDb) => {
 
     try {
       const query = { _id: new ObjectId(id) };
+
+      // 1. Fetch to verify ownership
       const meal = await db.meals.findOne(query);
       if (!meal) return res.status(404).send({ message: "Meal not found" });
 
+      // 2. Security Check (Ensure only the owner updates)
       if (meal.chef.email !== req.user.email) {
         return res.status(403).send({ message: "Unauthorized" });
       }
 
+      // 3. Destructure specifically what you want to allow updating
       const { foodName, price, ingredients, estimatedDeliveryTime } = req.body;
 
       const updateDoc = {
@@ -209,6 +235,8 @@ module.exports = (getDb) => {
       };
 
       const result = await db.meals.updateOne(query, updateDoc);
+
+      // Return success:true so the frontend check is easy
       res.send({
         success: true,
         matchedCount: result.matchedCount,
@@ -218,7 +246,7 @@ module.exports = (getDb) => {
       res.status(500).send({ message: "Update failed", error: error.message });
     }
   };
-
+  // DELETE /api/meals/:id - Delete a meal (Requires verifyChef or verifyAdmin)
   const deleteMeal = async (req, res) => {
     const db = getDb();
     const mealsCollection = db.meals;
@@ -227,6 +255,8 @@ module.exports = (getDb) => {
 
     try {
       const query = { _id: new ObjectId(id) };
+
+      // 1. Find the meal first to check ownership
       const meal = await mealsCollection.findOne(query);
 
       if (!meal) {
@@ -235,6 +265,7 @@ module.exports = (getDb) => {
           .send({ success: false, message: "Meal not found" });
       }
 
+      // 2. Security: Only the chef who created it (or an admin) can delete it
       if (meal.chef.email !== req.user.email && req.dbUser.role !== "admin") {
         return res.status(403).send({
           success: false,
@@ -242,7 +273,9 @@ module.exports = (getDb) => {
         });
       }
 
+      // 3. Perform the delete
       const result = await mealsCollection.deleteOne(query);
+
       res.send({ success: true, deletedCount: result.deletedCount });
     } catch (error) {
       console.error("Delete Error:", error);
@@ -252,6 +285,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // --- RETURN OBJECT (List all functions available to the router) ---
   return {
     createMeal,
     getAllMeals,
@@ -259,6 +293,6 @@ module.exports = (getDb) => {
     getChefsMeals,
     updateMeal,
     deleteMeal,
-    updateMealRating,
+    updateMealRating, // Export helper for reviews controller
   };
 };

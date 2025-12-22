@@ -1,19 +1,24 @@
+// local-chef-server/controllers/favorites.controller.js (CORRECTED STRUCTURE)
+
 module.exports = (getDb) => {
+  // POST /api/favorites - Add a meal to favorites (Requires verifyToken)
   const addFavorite = async (req, res) => {
     const { favorites, meals, ObjectId } = getDb();
     const { mealId } = req.body;
 
+    // 🎯 FIX: Use req.user.email instead of uid
     const userEmail = req.user.email;
 
     try {
       const meal = await meals.findOne({ _id: new ObjectId(mealId) });
 
+      // Check if already favorited by THIS user
       const existing = await favorites.findOne({ userEmail, mealId });
       if (existing)
         return res.status(400).send({ message: "Already in favorites" });
 
       const newFavorite = {
-        userEmail,
+        userEmail, // 🎯 Store the email here
         mealId,
         mealName: meal.foodName,
         createdAt: new Date(),
@@ -26,12 +31,14 @@ module.exports = (getDb) => {
     }
   };
 
+  // GET /api/favorites - Get user's favorite meals (Requires verifyToken)
   const getFavorites = async (req, res) => {
     const { favorites } = getDb();
 
     try {
       const userFavorites = await favorites
         .aggregate([
+          // 🎯 FIX: Match by userEmail
           { $match: { userEmail: req.user.email } },
           { $addFields: { convertedId: { $toObjectId: "$mealId" } } },
           {
@@ -53,8 +60,9 @@ module.exports = (getDb) => {
     }
   };
 
+  // DELETE /api/favorites/:mealId - Remove a meal from favorites (Requires verifyToken)
   const removeFavorite = async (req, res) => {
-    const db = getDb();
+    const db = getDb(); // Correctly get DB accessor
     const favoritesCollection = db.favorites;
 
     try {
@@ -76,5 +84,6 @@ module.exports = (getDb) => {
     }
   };
 
+  // --- RETURN OBJECT (List all functions available to the router) ---
   return { addFavorite, getFavorites, removeFavorite };
 };

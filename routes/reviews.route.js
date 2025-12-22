@@ -1,28 +1,35 @@
+// local-chef-server/routes/reviews.route.js (CORRECTED STRUCTURE)
+
 const express = require("express");
 
+// Import the meals controller setup function to get the helper function
+const mealsController = require("../controllers/meals.controller");
+
+// The module must accept the required dependencies: verifyToken and getDb
 module.exports = ({ verifyToken, getDb }) => {
   const router = express.Router();
 
+  // 1. Get the updateMealRating helper function from the meals controller
+  // Note: We only need this specific helper, not the whole meals controller return.
+  const { updateMealRating } = mealsController(getDb);
+
+  // 2. Initialize the reviews controller, passing BOTH getDb AND updateMealRating
   const {
-    saveUser,
-    getProfile,
-    getUserByEmail,
-    updateProfile,
-    getAllUsers,
-    updateUserRole,
-    verifyAdmin,
-    getTopChefs,
-  } = require("../controllers/users.controller")(getDb);
-  router.get("/top-chefs", getTopChefs);
+    submitReview,
+    getMealReviews,
+    getMyReviews,
+    updateReview,
+    deleteReview,
+    getLatestReviews,
+  } = require("../controllers/reviews.controller")(getDb, updateMealRating);
 
-  router.get("/:email", verifyToken, getUserByEmail);
-  router.post("/", saveUser);
-  router.get("/profile", verifyToken, getProfile);
-  router.patch("/profile", verifyToken, updateProfile);
-
-  router.get("/all", verifyToken, verifyAdmin, getAllUsers);
-
-  router.patch("/update-role/:uid", verifyToken, verifyAdmin, updateUserRole);
+  // --- Routes ---
+  router.get("/", getLatestReviews);
+  router.post("/", verifyToken, submitReview);
+  router.get("/meal/:mealId", getMealReviews);
+  router.get("/my-reviews", verifyToken, getMyReviews);
+  router.patch("/:id", verifyToken, updateReview);
+  router.delete("/:id", verifyToken, deleteReview);
 
   return router;
 };

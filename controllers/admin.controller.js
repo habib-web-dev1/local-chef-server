@@ -1,6 +1,9 @@
+// local-chef-server/controllers/admin.controller.js
+
 module.exports = (getDb) => {
   const { ObjectId } = require("mongodb");
 
+  // GET /api/admin/users
   const getAllUsers = async (req, res) => {
     const db = getDb();
     try {
@@ -11,6 +14,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // PATCH /api/admin/user/:uid/role
   const updateUserRole = async (req, res) => {
     const db = getDb();
     const { role } = req.body;
@@ -28,6 +32,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // PATCH /api/admin/user/:uid/status
   const updateUserStatus = async (req, res) => {
     const db = getDb();
     const { status } = req.body;
@@ -42,6 +47,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // POST /api/admin/request (For users to apply)
   const submitRoleRequest = async (req, res) => {
     const db = getDb();
     const { requestType, details } = req.body;
@@ -50,7 +56,7 @@ module.exports = (getDb) => {
         userId: req.user.uid,
         userName: req.user.displayName,
         userEmail: req.user.email,
-        requestType,
+        requestType, // "chef-role" or "admin-role"
         details,
         status: "pending",
         createdAt: new Date(),
@@ -62,9 +68,11 @@ module.exports = (getDb) => {
     }
   };
 
+  // GET /api/admin/requests (For ManageRequests.jsx)
   const getPendingRequests = async (req, res) => {
     const db = getDb();
     try {
+      // Find all requests, or filter by { status: "pending" }
       const result = await db.requests
         .find({})
         .sort({ createdAt: -1 })
@@ -75,25 +83,27 @@ module.exports = (getDb) => {
     }
   };
 
+  // PATCH /api/admin/request/:id/process
   const processRoleRequest = async (req, res) => {
     const db = getDb();
-    const { status, chefId } = req.body;
+    const { status, chefId } = req.body; // status: 'approved' or 'rejected'
     const requestId = req.params.id;
 
     try {
-      //  Get the request details
+      // 1. Get the request details
       const request = await db.requests.findOne({
         _id: new ObjectId(requestId),
       });
       if (!request)
         return res.status(404).send({ message: "Request not found" });
 
-      //  Update the request status
+      // 2. Update the request status
       await db.requests.updateOne(
         { _id: new ObjectId(requestId) },
         { $set: { status, processedAt: new Date() } }
       );
 
+      // 3. If approved, update the user's actual role
       if (status === "approved") {
         const roleToAssign =
           request.requestType === "chef-role" ? "chef" : "admin";
@@ -115,6 +125,7 @@ module.exports = (getDb) => {
     }
   };
 
+  // GET /api/admin/stats (Already complete in your snippet)
   const getPlatformStats = async (req, res) => {
     const db = getDb();
     try {
@@ -125,6 +136,7 @@ module.exports = (getDb) => {
       const usersCount = await usersCollection.countDocuments();
       const mealsCount = await mealsCollection.countDocuments();
 
+      // 🎯 FIX: Support both lowercase and Capitalized statuses
       const deliveredCount = await ordersCollection.countDocuments({
         status: { $regex: /^delivered$/i },
       });
@@ -132,10 +144,12 @@ module.exports = (getDb) => {
         status: { $regex: /^(pending|accepted|processing)$/i },
       });
 
+      // 🎯 FIX: Ensure totalPrice is treated as a number
       const revenueData = await ordersCollection
         .aggregate([
           {
             $match: {
+              // Match if the order is paid OR delivered
               $or: [
                 { status: { $regex: /^(paid|delivered|confirmed)$/i } },
                 { "payment.status": "paid" },
@@ -157,6 +171,7 @@ module.exports = (getDb) => {
 
       const totalRevenue = revenueData.length > 0 ? revenueData[0].total : 0;
 
+      // 🎯 FIX: Monthly Revenue with proper sorting and mapping
       const monthlyRevenue = await ordersCollection
         .aggregate([
           { $match: { status: { $regex: /^(paid|delivered|confirmed)$/i } } },
@@ -218,6 +233,7 @@ module.exports = (getDb) => {
           },
           {
             $addFields: {
+              // 🎯 FIX: Fallback to the name already stored in the request if lookup fails
               userName: {
                 $ifNull: [
                   { $arrayElemAt: ["$userDetails.displayName", 0] },

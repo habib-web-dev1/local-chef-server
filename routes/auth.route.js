@@ -1,38 +1,25 @@
-const express = require("express");
+// routes/auth.route.js
+const router = require("express").Router();
+const jwt = require("jsonwebtoken");
 
-const usersControllerFactory = require("../controllers/users.controller");
-const adminControllerFactory = require("../controllers/admin.controller");
+router.post("/jwt", async (req, res) => {
+  const user = req.body;
+  const token = jwt.sign(user, process.env.ACCESS_TOKEN_SECRET, {
+    expiresIn: "1h",
+  });
 
-module.exports = ({ verifyToken, getDb }) => {
-  const router = express.Router();
+  res
+    .cookie("token", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    })
+    .send({ success: true });
+});
 
-  const { verifyAdmin } = usersControllerFactory(getDb);
+// Also add a logout route to clear the cookie
+router.post("/logout", async (req, res) => {
+  res.clearCookie("token", { maxAge: 0 }).send({ success: true });
+});
 
-  const {
-    getAllUsers,
-    updateUserRole,
-    updateUserStatus,
-    submitRoleRequest,
-    processRoleRequest,
-    getPlatformStats,
-    getAllRequests,
-  } = adminControllerFactory(getDb);
-
-  router.post("/request", verifyToken, submitRoleRequest);
-
-  router.get("/stats", verifyToken, verifyAdmin, getPlatformStats);
-
-  router.get("/users", verifyToken, verifyAdmin, getAllUsers);
-  router.patch("/user/:uid/role", verifyToken, verifyAdmin, updateUserRole);
-  router.patch("/user/:uid/status", verifyToken, verifyAdmin, updateUserStatus);
-
-  router.get("/requests", verifyToken, verifyAdmin, getAllRequests);
-  router.patch(
-    "/request/:id/process",
-    verifyToken,
-    verifyAdmin,
-    processRoleRequest
-  );
-
-  return router;
-};
+module.exports = router;

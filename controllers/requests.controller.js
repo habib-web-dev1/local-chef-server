@@ -1,10 +1,15 @@
+// local-chef-server/controllers/reviews.controller.js (CORRECTED STRUCTURE)
+
+// This controller now accepts getDb AND the meal rating helper function
 module.exports = (getDb, updateMealRating) => {
+  // POST /api/reviews - Submit a new review (Requires verifyToken)
   const submitReview = async (req, res) => {
-    const db = getDb();
+    const db = getDb(); // Correctly get DB accessor
     const reviewsCollection = db.reviews;
     const mealsCollection = db.meals;
     const usersCollection = db.users;
     const { ObjectId } = db;
+
     const { mealId, rating, comment } = req.body;
     const userUid = req.user.uid;
 
@@ -28,20 +33,24 @@ module.exports = (getDb, updateMealRating) => {
           message: "You have already submitted a review for this meal.",
         });
       }
+
       const newReview = {
         mealId,
         mealName: meal.foodName,
         userUid,
-        userName: user.displayName || req.user.name,
-        userEmail: user.email || req.user.email,
+        userName: user.displayName || req.user.name, // Fallback to JWT name
+        userEmail: user.email || req.user.email, // Add this line
         rating,
         comment,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
+
       const result = await reviewsCollection.insertOne(newReview);
 
+      // Use the dependency passed from the meals controller
       await updateMealRating(mealId);
+
       res.status(201).send({
         message: "Review submitted successfully",
         review: { _id: result.insertedId, ...newReview },
@@ -52,8 +61,9 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // GET /api/reviews/meal/:mealId - Fetch reviews for a specific meal (Public)
   const getMealReviews = async (req, res) => {
-    const db = getDb();
+    const db = getDb(); // Correctly get DB accessor
     const reviewsCollection = db.reviews;
 
     try {
@@ -68,8 +78,9 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // GET /api/reviews/my-reviews - Fetch all reviews by the current user (Requires verifyToken)
   const getMyReviews = async (req, res) => {
-    const db = getDb();
+    const db = getDb(); // Correctly get DB accessor
     const reviewsCollection = db.reviews;
     try {
       const reviews = await reviewsCollection
@@ -83,16 +94,19 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // PATCH /api/reviews/:id - Update a user's review (Requires verifyToken)
   const updateReview = async (req, res) => {
     const db = getDb();
+    // Ensure you pull these from the db object correctly
     const reviewsCollection = db.reviews;
     const { ObjectId } = db;
-    const { comment, rating } = req.body;
+    const { comment, rating } = req.body; // Allow updating rating too!
     const id = req.params.id;
 
     const updateDoc = {
       $set: {
         comment,
+        // 🎯 If rating is provided use it, otherwise don't update it
         ...(rating && { rating: parseFloat(rating) }),
         updatedAt: new Date(),
       },
@@ -110,6 +124,7 @@ module.exports = (getDb, updateMealRating) => {
         },
       };
 
+      // returnDocument: "after" ensures we get the new data back
       const updatedReview = await reviewsCollection.findOneAndUpdate(
         filter,
         updateDoc,
@@ -121,14 +136,17 @@ module.exports = (getDb, updateMealRating) => {
           .status(404)
           .send({ message: "Review not found or unauthorized" });
       }
+
+      // Recalculate rating because the 'rating' value might have changed
       await updateMealRating(updatedReview.mealId);
+
       res.send({ message: "Review updated", review: updatedReview });
     } catch (error) {
       console.error("Update Review Error:", error);
       res.status(500).send({ message: "Update failed" });
     }
   };
-
+  // DELETE /api/reviews/:id - Delete a user's review (Requires verifyToken)
   const deleteReview = async (req, res) => {
     const db = getDb();
     const reviewsCollection = db.reviews;
@@ -145,7 +163,9 @@ module.exports = (getDb, updateMealRating) => {
       const result = await reviewsCollection.deleteOne({
         _id: new ObjectId(id),
       });
+
       if (result.deletedCount > 0) {
+        // CRITICAL: Recalculate the meal's average rating now that one is gone
         await updateMealRating(review.mealId);
       }
 
@@ -155,6 +175,7 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // --- RETURN OBJECT (List all functions available to the router) ---
   return {
     submitReview,
     getMealReviews,

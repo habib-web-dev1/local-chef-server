@@ -1,4 +1,6 @@
+// local-chef-server/controllers/payment.controller.js
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
 module.exports = (getDb) => {
   const createCheckoutSession = async (req, res) => {
     const { order } = req.body;
@@ -37,9 +39,12 @@ module.exports = (getDb) => {
   };
 
   const updateOrderPaymentStatus = async (req, res) => {
+    // 1. Get the collections and ObjectId from your getDb helper
     const { orders, ObjectId } = getDb();
     const { orderId, transactionId } = req.body;
+
     try {
+      // 2. Use 'orders' directly (which is db.collection("orders") from index.js)
       const result = await orders.updateOne(
         { _id: new ObjectId(orderId) },
         {

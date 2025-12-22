@@ -1,24 +1,25 @@
+// local-chef-server/index.js (CORRECTED & FINAL STRUCTURE)
+
 const express = require("express");
 const cors = require("cors");
+// Import native MongoDB Driver essentials
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
-// const port = process.env.PORT || 5000;
+const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
-app.use(cookieParser());
 app.use(express.json());
-
 app.use(
   cors({
-    origin: ["https://local-chef-client.vercel.app", "http://localhost:5173"],
+    origin: [process.env.CLIENT_URL],
     credentials: true,
-    optionsSuccessStatus: 200,
   })
 );
-
+app.use(cookieParser());
+// --- Database Connection using native driver ---
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
@@ -26,10 +27,11 @@ const client = new MongoClient(uri, {
     deprecationErrors: true,
   },
 });
+
 async function run() {
   try {
-    // await client.connect();
-    const db = client.db("LocalChefBazaarDB");
+    await client.connect();
+    const db = client.db("LocalChefBazaarDB"); // Your Database Name
 
     const collections = {
       users: db.collection("users"),
@@ -38,15 +40,18 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
-      ObjectId: ObjectId,
+      ObjectId: ObjectId, // Expose ObjectId utility
     };
 
-    console.log("MongoDB connected successfully.");
+    console.log("MongoDB connected successfully."); // --- Middleware ---
+
+    // --- Custom JWT Middleware (Verification Logic) ---
 
     const verifyToken = (req, res, next) => {
-      const token = req.cookies?.token;
+      const token = req.cookies?.token; // Ensure this matches the name in res.cookie
 
       if (!token) {
+        // This is where your 401 is likely coming from
         return res.status(401).send({ message: "No token provided" });
       }
 
@@ -58,13 +63,14 @@ async function run() {
         next();
       });
     };
-
+    // --- Centralized Database Accessor Function ---
+    // This is the function passed to all routes/controllers
     const getDb = () => collections;
-    const dependencies = { getDb, verifyToken };
+    const dependencies = { getDb, verifyToken }; //
     const authRoutes = require("./routes/auth.route");
     const mealsController = require("./controllers/meals.controller")(getDb);
     const { updateMealRating } = mealsController;
-
+    // ALL OTHER ROUTES MUST ACCEPT THE DEPENDENCIES OBJECT
     const userRoutes = require("./routes/users.route")(dependencies);
     const mealRoutes = require("./routes/meals.route")(dependencies);
     const orderRoutes = require("./routes/orders.route")(dependencies);
@@ -83,11 +89,11 @@ async function run() {
     app.use("/reviews", reviewRoutes);
     app.use("/favorites", favoriteRoutes);
     app.use("/admin", adminRoutes);
-    app.use("/payment", paymentRoutes);
+    app.use("/payment", paymentRoutes); // --- Health Check Endpoint ---
 
     app.get("/", (req, res) => {
       res.send("LocalChefBazaar Server is running!");
-    });
+    }); // --- Start Server ---
 
     app.listen(port, () => {
       console.log(`Server is running on port ${port}`);
@@ -99,4 +105,3 @@ async function run() {
 }
 
 run();
-module.exports = app;

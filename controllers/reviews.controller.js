@@ -1,16 +1,21 @@
+// local-chef-server/controllers/reviews.controller.js (CORRECTED STRUCTURE)
+
+// This controller now accepts getDb AND the meal rating helper function
 module.exports = (getDb, updateMealRating) => {
+  // POST /api/reviews - Submit a new review (Requires verifyToken)
   const submitReview = async (req, res) => {
     const { reviews, meals, users, ObjectId } = getDb();
-    const { mealId, rating, comment } = req.body;
+    const { mealId, rating, comment } = req.body; // Expects 'mealId' from frontend
     const userEmail = req.user.email;
 
     if (!ObjectId.isValid(mealId))
       return res.status(400).send({ message: "Invalid Meal ID" });
 
     try {
+      // 1. Check if user already reviewed this SPECIFIC foodId
       const existingReview = await reviews.findOne({
         reviewerEmail: userEmail,
-        foodId: mealId,
+        foodId: mealId, // 🎯 Matches your MongoDB field name
       });
 
       if (existingReview) {
@@ -22,6 +27,7 @@ module.exports = (getDb, updateMealRating) => {
       const meal = await meals.findOne({ _id: new ObjectId(mealId) });
       const user = await users.findOne({ email: userEmail });
 
+      // 2. Create the document in your exact MongoDB format
       const newReview = {
         foodId: mealId,
         mealName: meal.foodName,
@@ -45,11 +51,13 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // GET /api/reviews/meal/:mealId - Fetch reviews for a specific meal (Public)
   const getMealReviews = async (req, res) => {
     const db = getDb();
     const reviewsCollection = db.reviews;
 
     try {
+      // 🎯 FIX: Use 'foodId' instead of 'mealId' to match your database structure
       const reviews = await reviewsCollection
         .find({ foodId: req.params.mealId })
         .sort({ createdAt: -1 })
@@ -62,12 +70,13 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // GET /api/reviews/my-reviews - Fetch all reviews by the current user (Requires verifyToken)
   const getMyReviews = async (req, res) => {
     const db = getDb();
     const reviewsCollection = db.reviews;
     try {
       const reviews = await reviewsCollection
-        .find({ reviewerEmail: req.user.email })
+        .find({ reviewerEmail: req.user.email }) // Match the field used in submitReview
         .sort({ createdAt: -1 })
         .toArray();
       res.send(reviews);
@@ -76,16 +85,18 @@ module.exports = (getDb, updateMealRating) => {
     }
   };
 
+  // PATCH /api/reviews/:id - Update a user's review (Requires verifyToken)
   const updateReview = async (req, res) => {
-    const { reviews, ObjectId } = getDb();
+    const { reviews, ObjectId } = getDb(); // Destructure from getDb
     const { comment, rating } = req.body;
-    const id = req.params.id;
-    const userEmail = req.user.email;
+    const id = req.params.id; // Review _id
+    const userEmail = req.user.email; // From verifyToken
 
     if (!ObjectId.isValid(id))
       return res.status(400).send({ message: "Invalid Review ID" });
 
     try {
+      // 🎯 Filter using reviewerEmail to match your DB format
       const filter = {
         _id: new ObjectId(id),
         reviewerEmail: userEmail,
@@ -99,10 +110,14 @@ module.exports = (getDb, updateMealRating) => {
         },
       };
 
-      const result = await reviews.findOneAndUpdate(filter, updateDoc, {
-        returnDocument: "after",
-      });
+      // Find and update
+      const result = await reviews.findOneAndUpdate(
+        filter,
+        updateDoc,
+        { returnDocument: "after" } // Returns the updated document
+      );
 
+      // MongoDB Node driver returns the document in result (or result.value depending on version)
       const updatedReview = result.value || result;
 
       if (!updatedReview) {
@@ -111,6 +126,7 @@ module.exports = (getDb, updateMealRating) => {
           .send({ message: "Review not found or unauthorized" });
       }
 
+      // 🎯 Use foodId (from your DB format) to update the meal's average rating
       await updateMealRating(updatedReview.foodId);
 
       res.send({
@@ -122,16 +138,17 @@ module.exports = (getDb, updateMealRating) => {
       res.status(500).send({ message: "Update failed" });
     }
   };
-
+  // DELETE /api/reviews/:id - Delete a user's review (Requires verifyToken)
   const deleteReview = async (req, res) => {
     const { reviews, ObjectId } = getDb();
-    const id = req.params.id;
+    const id = req.params.id; // This is the Review's _id
     const userEmail = req.user.email;
 
     try {
+      // 1. Find the review first to get the foodId (needed to update meal rating later)
       const review = await reviews.findOne({
         _id: new ObjectId(id),
-        reviewerEmail: userEmail,
+        reviewerEmail: userEmail, // 🎯 Use reviewerEmail to match your DB
       });
 
       if (!review) {
@@ -140,9 +157,12 @@ module.exports = (getDb, updateMealRating) => {
           .send({ message: "Review not found or unauthorized" });
       }
 
+      // 2. Perform the deletion
       const result = await reviews.deleteOne({ _id: new ObjectId(id) });
 
       if (result.deletedCount > 0) {
+        // 3. Recalculate the rating for the meal this review belonged to
+        // In your DB, the meal's ID is stored as 'foodId'
         await updateMealRating(review.foodId);
       }
 
@@ -151,14 +171,13 @@ module.exports = (getDb, updateMealRating) => {
       res.status(500).send({ message: "Delete failed" });
     }
   };
-
   const getLatestReviews = async (req, res) => {
-    const { reviews } = getDb();
+    const { reviews } = getDb(); // Access the reviews collection
     try {
       const result = await reviews
         .find()
-        .sort({ createdAt: -1 })
-        .limit(6)
+        .sort({ createdAt: -1 }) // Get newest reviews first
+        .limit(6) // Limit to 6 for the Home page
         .toArray();
       res.send(result);
     } catch (error) {
@@ -166,7 +185,7 @@ module.exports = (getDb, updateMealRating) => {
       res.status(500).send({ message: "Failed to fetch reviews" });
     }
   };
-
+  // --- RETURN OBJECT (List all functions available to the router) ---
   return {
     submitReview,
     getMealReviews,
