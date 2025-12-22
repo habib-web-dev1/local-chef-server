@@ -1,6 +1,4 @@
-
 module.exports = (getDb) => {
-
   const getCollections = getDb;
   const getUserByEmail = async (req, res) => {
     const db = getCollections();
@@ -19,10 +17,8 @@ module.exports = (getDb) => {
     }
   };
 
-
   const checkRole = (requiredRole) => async (req, res, next) => {
     const db = getCollections();
-
 
     if (!req.user) {
       return res
@@ -31,7 +27,6 @@ module.exports = (getDb) => {
     }
 
     try {
-
       const user = await db.users.findOne({ email: req.user.email });
 
       if (!user) {
@@ -40,13 +35,11 @@ module.exports = (getDb) => {
           .send({ message: "Forbidden: User record not found" });
       }
 
-
       if (user.status === "fraud") {
         return res
           .status(403)
           .send({ message: "Forbidden: Account suspended" });
       }
-
 
       const isAdmin = user.role === "admin";
       const isChef = user.role === "chef";
@@ -58,11 +51,10 @@ module.exports = (getDb) => {
       }
 
       if (requiredRole === "chef" && !isChef && !isAdmin) {
-
         return res.status(403).send({ message: "Forbidden: Chef access only" });
       }
 
-      req.dbUser = user; /
+      req.dbUser = user;
       next();
     } catch (error) {
       res
@@ -71,16 +63,12 @@ module.exports = (getDb) => {
     }
   };
 
-
-
-
   const saveUser = async (req, res) => {
     const { users } = getDb();
     const user = req.body;
 
     try {
       const query = { email: user.email };
-
 
       const newUser = {
         $set: {
@@ -99,13 +87,11 @@ module.exports = (getDb) => {
       };
       const result = await users.updateOne(query, newUser, { upsert: true });
 
-
       res.send(result);
     } catch (error) {
       res.status(500).send({ message: "Failed to save user" });
     }
   };
-
 
   const getProfile = async (req, res) => {
     const db = getCollections();
@@ -121,7 +107,6 @@ module.exports = (getDb) => {
     }
   };
 
-
   const updateProfile = async (req, res) => {
     const db = getCollections();
 
@@ -129,10 +114,8 @@ module.exports = (getDb) => {
     const userEmail = req.user.email;
 
     try {
-
       const user = await db.users.findOne({ email: userEmail });
       if (!user) return res.status(404).send({ message: "User not found" });
-
 
       const updateFields = {
         displayName,
@@ -140,7 +123,6 @@ module.exports = (getDb) => {
         address,
         updatedAt: new Date(),
       };
-
 
       if (
         (user.role === "chef" || user.role === "admin") &&
@@ -173,12 +155,10 @@ module.exports = (getDb) => {
     }
   };
 
-
   const updateUserRole = async (req, res) => {
     const db = getCollections();
     const { role, status } = req.body;
     const targetUid = req.params.uid;
-
 
     if (req.user.uid === targetUid && (role || status)) {
       return res

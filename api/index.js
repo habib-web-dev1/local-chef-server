@@ -8,8 +8,9 @@ require("dotenv").config();
 // const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
-app.use(express.json());
 app.use(cookieParser());
+app.use(express.json());
+
 app.use(
   cors({
     origin: ["https://local-chef-client.vercel.app", "http://localhost:5173"],
@@ -25,11 +26,11 @@ const client = new MongoClient(uri, {
     deprecationErrors: true,
   },
 });
-
 async function run() {
   try {
-    // await client.connect();
+    await client.connect();
     const db = client.db("LocalChefBazaarDB");
+
     const collections = {
       users: db.collection("users"),
       meals: db.collection("meals"),
@@ -44,7 +45,7 @@ async function run() {
 
     const verifyToken = (req, res, next) => {
       const token = req.cookies?.token;
-      console.log("Token detected in verifyToken:", !!token);
+
       if (!token) {
         return res.status(401).send({ message: "No token provided" });
       }
@@ -59,20 +60,21 @@ async function run() {
     };
 
     const getDb = () => collections;
-    const dependencies = { getDb, verifyToken }; //
-    const authRoutes = require("../routes/auth.route");
-    const mealsController = require("../controllers/meals.controller")(getDb);
+    const dependencies = { getDb, verifyToken };
+    const authRoutes = require("./routes/auth.route");
+    const mealsController = require("./controllers/meals.controller")(getDb);
     const { updateMealRating } = mealsController;
-    const userRoutes = require("../routes/users.route")(dependencies);
-    const mealRoutes = require("../routes/meals.route")(dependencies);
-    const orderRoutes = require("../routes/orders.route")(dependencies);
-    const reviewRoutes = require("../routes/reviews.route")(
+
+    const userRoutes = require("./routes/users.route")(dependencies);
+    const mealRoutes = require("./routes/meals.route")(dependencies);
+    const orderRoutes = require("./routes/orders.route")(dependencies);
+    const reviewRoutes = require("./routes/reviews.route")(
       dependencies,
       updateMealRating
     );
-    const favoriteRoutes = require("../routes/favorites.route")(dependencies);
-    const adminRoutes = require("../routes/admin.route")(dependencies);
-    const paymentRoutes = require("../routes/payment.route")(dependencies);
+    const favoriteRoutes = require("./routes/favorites.route")(dependencies);
+    const adminRoutes = require("./routes/admin.route")(dependencies);
+    const paymentRoutes = require("./routes/payment.route")(dependencies);
 
     app.use("/auth", authRoutes);
     app.use("/users", userRoutes);
@@ -82,6 +84,7 @@ async function run() {
     app.use("/favorites", favoriteRoutes);
     app.use("/admin", adminRoutes);
     app.use("/payment", paymentRoutes);
+
     app.get("/", (req, res) => {
       res.send("LocalChefBazaar Server is running!");
     });
