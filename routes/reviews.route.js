@@ -1,26 +1,28 @@
 const express = require("express");
-const mealsController = require("../controllers/meals.controller");
 
 module.exports = ({ verifyToken, getDb }) => {
   const router = express.Router();
 
-  const { updateMealRating } = mealsController(getDb);
-
   const {
-    submitReview,
-    getMealReviews,
-    getMyReviews,
-    updateReview,
-    deleteReview,
-    getLatestReviews,
-  } = require("../controllers/reviews.controller")(getDb, updateMealRating);
+    saveUser,
+    getProfile,
+    getUserByEmail,
+    updateProfile,
+    getAllUsers,
+    updateUserRole,
+    verifyAdmin,
+    getTopChefs,
+  } = require("../controllers/users.controller")(getDb);
+  router.get("/top-chefs", getTopChefs);
 
-  router.get("/", getLatestReviews);
-  router.post("/", verifyToken, submitReview);
-  router.get("/meal/:mealId", getMealReviews);
-  router.get("/my-reviews", verifyToken, getMyReviews);
-  router.patch("/:id", verifyToken, updateReview);
-  router.delete("/:id", verifyToken, deleteReview);
+  router.get("/:email", verifyToken, getUserByEmail);
+  router.post("/", saveUser);
+  router.get("/profile", verifyToken, getProfile);
+  router.patch("/profile", verifyToken, updateProfile);
+
+  router.get("/all", verifyToken, verifyAdmin, getAllUsers);
+
+  router.patch("/update-role/:uid", verifyToken, verifyAdmin, updateUserRole);
 
   return router;
 };

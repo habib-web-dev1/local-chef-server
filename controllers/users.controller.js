@@ -1,4 +1,6 @@
+
 module.exports = (getDb) => {
+
   const getCollections = getDb;
   const getUserByEmail = async (req, res) => {
     const db = getCollections();
@@ -7,7 +9,7 @@ module.exports = (getDb) => {
       const user = await db.users.findOne({ email: email });
 
       if (!user) {
-        return res.status(200).send(null);
+        return res.status(404).send({ message: "User not found" });
       }
 
       res.send(user);
@@ -16,15 +18,20 @@ module.exports = (getDb) => {
       res.status(500).send({ message: "Server error fetching user" });
     }
   };
+
+
   const checkRole = (requiredRole) => async (req, res, next) => {
     const db = getCollections();
+
 
     if (!req.user) {
       return res
         .status(401)
         .send({ message: "Unauthorized: No token provided" });
     }
+
     try {
+
       const user = await db.users.findOne({ email: req.user.email });
 
       if (!user) {
@@ -32,11 +39,15 @@ module.exports = (getDb) => {
           .status(403)
           .send({ message: "Forbidden: User record not found" });
       }
+
+
       if (user.status === "fraud") {
         return res
           .status(403)
           .send({ message: "Forbidden: Account suspended" });
       }
+
+
       const isAdmin = user.role === "admin";
       const isChef = user.role === "chef";
 
@@ -47,10 +58,11 @@ module.exports = (getDb) => {
       }
 
       if (requiredRole === "chef" && !isChef && !isAdmin) {
+
         return res.status(403).send({ message: "Forbidden: Chef access only" });
       }
 
-      req.dbUser = user;
+      req.dbUser = user; /
       next();
     } catch (error) {
       res
@@ -59,12 +71,16 @@ module.exports = (getDb) => {
     }
   };
 
+
+
+
   const saveUser = async (req, res) => {
     const { users } = getDb();
     const user = req.body;
 
     try {
       const query = { email: user.email };
+
 
       const newUser = {
         $set: {
@@ -83,11 +99,13 @@ module.exports = (getDb) => {
       };
       const result = await users.updateOne(query, newUser, { upsert: true });
 
+
       res.send(result);
     } catch (error) {
       res.status(500).send({ message: "Failed to save user" });
     }
   };
+
 
   const getProfile = async (req, res) => {
     const db = getCollections();
@@ -103,14 +121,18 @@ module.exports = (getDb) => {
     }
   };
 
+
   const updateProfile = async (req, res) => {
     const db = getCollections();
+
     const { displayName, photoURL, bio, address } = req.body;
     const userEmail = req.user.email;
 
     try {
+
       const user = await db.users.findOne({ email: userEmail });
       if (!user) return res.status(404).send({ message: "User not found" });
+
 
       const updateFields = {
         displayName,
@@ -119,7 +141,7 @@ module.exports = (getDb) => {
         updatedAt: new Date(),
       };
 
-      // Handle bio for Chefs or Admins
+
       if (
         (user.role === "chef" || user.role === "admin") &&
         bio !== undefined
@@ -133,17 +155,8 @@ module.exports = (getDb) => {
         { returnDocument: "after" }
       );
 
-      // Vercel / MongoDB Node Driver 6.x fix
-      const updatedUser = result.value ? result.value : result;
-
-      if (!updatedUser) {
-        return res
-          .status(404)
-          .send({ message: "Update failed, user not found" });
-      }
-
+      const updatedUser = result.value || result;
       res.send({ message: "Profile updated", user: updatedUser });
-      // -------------------------------------------------------
     } catch (error) {
       console.error("Update Error:", error);
       res.status(500).send({ message: "Update failed" });
@@ -160,10 +173,12 @@ module.exports = (getDb) => {
     }
   };
 
+
   const updateUserRole = async (req, res) => {
     const db = getCollections();
     const { role, status } = req.body;
     const targetUid = req.params.uid;
+
 
     if (req.user.uid === targetUid && (role || status)) {
       return res
@@ -190,6 +205,7 @@ module.exports = (getDb) => {
   const verifyAdmin = async (req, res, next) => {
     const db = getCollections();
     const email = req.user?.email;
+
     try {
       const user = await db.users.findOne({ email: email });
       if (!user || user.role !== "admin") {
@@ -207,7 +223,7 @@ module.exports = (getDb) => {
   const verifyChef = async (req, res, next) => {
     try {
       const db = getCollections();
-      const email = req.user?.email;
+      const email = req.user?.email; // Decoded from JWT by verifyToken
 
       const user = await db.users.findOne({ email: email });
 

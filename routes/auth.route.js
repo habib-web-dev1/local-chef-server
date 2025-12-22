@@ -1,35 +1,38 @@
-const router = require("express").Router();
-const jwt = require("jsonwebtoken");
+const express = require("express");
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: true,
-  sameSite: "none",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-  path: "/",
+const usersControllerFactory = require("../controllers/users.controller");
+const adminControllerFactory = require("../controllers/admin.controller");
+
+module.exports = ({ verifyToken, getDb }) => {
+  const router = express.Router();
+
+  const { verifyAdmin } = usersControllerFactory(getDb);
+
+  const {
+    getAllUsers,
+    updateUserRole,
+    updateUserStatus,
+    submitRoleRequest,
+    processRoleRequest,
+    getPlatformStats,
+    getAllRequests,
+  } = adminControllerFactory(getDb);
+
+  router.post("/request", verifyToken, submitRoleRequest);
+
+  router.get("/stats", verifyToken, verifyAdmin, getPlatformStats);
+
+  router.get("/users", verifyToken, verifyAdmin, getAllUsers);
+  router.patch("/user/:uid/role", verifyToken, verifyAdmin, updateUserRole);
+  router.patch("/user/:uid/status", verifyToken, verifyAdmin, updateUserStatus);
+
+  router.get("/requests", verifyToken, verifyAdmin, getAllRequests);
+  router.patch(
+    "/request/:id/process",
+    verifyToken,
+    verifyAdmin,
+    processRoleRequest
+  );
+
+  return router;
 };
-
-router.post("/jwt", async (req, res) => {
-  try {
-    const user = req.body;
-    const token = jwt.sign(user, process.env.ACCESS_TOKEN_SECRET, {
-      expiresIn: "7d",
-    });
-
-    res.cookie("token", token, COOKIE_OPTIONS).send({ success: true });
-  } catch (error) {
-    console.error("JWT Error:", error);
-    res.status(500).send({ success: false, message: error.message });
-  }
-});
-
-router.post("/logout", async (req, res) => {
-  try {
-    res.clearCookie("token", COOKIE_OPTIONS).send({ success: true });
-  } catch (error) {
-    console.error("Logout Error:", error);
-    res.status(500).send({ success: false, message: error.message });
-  }
-});
-
-module.exports = router;

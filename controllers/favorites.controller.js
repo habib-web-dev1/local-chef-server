@@ -2,10 +2,12 @@ module.exports = (getDb) => {
   const addFavorite = async (req, res) => {
     const { favorites, meals, ObjectId } = getDb();
     const { mealId } = req.body;
+
     const userEmail = req.user.email;
 
     try {
       const meal = await meals.findOne({ _id: new ObjectId(mealId) });
+
       const existing = await favorites.findOne({ userEmail, mealId });
       if (existing)
         return res.status(400).send({ message: "Already in favorites" });
@@ -26,6 +28,7 @@ module.exports = (getDb) => {
 
   const getFavorites = async (req, res) => {
     const { favorites } = getDb();
+
     try {
       const userFavorites = await favorites
         .aggregate([
@@ -65,6 +68,7 @@ module.exports = (getDb) => {
           .status(404)
           .send({ message: "Favorite not found or already removed" });
       }
+
       res.send({ message: "Meal removed from favorites" });
     } catch (error) {
       console.error("Error removing favorite:", error);

@@ -81,11 +81,14 @@ module.exports = (getDb) => {
     const requestId = req.params.id;
 
     try {
+      //  Get the request details
       const request = await db.requests.findOne({
         _id: new ObjectId(requestId),
       });
       if (!request)
         return res.status(404).send({ message: "Request not found" });
+
+      //  Update the request status
       await db.requests.updateOne(
         { _id: new ObjectId(requestId) },
         { $set: { status, processedAt: new Date() } }
@@ -101,8 +104,10 @@ module.exports = (getDb) => {
             chefId || `chef-${Date.now()}`;
           userUpdate.$set["chefDetails.isVerified"] = true;
         }
+
         await db.users.updateOne({ email: request.userEmail }, userUpdate);
       }
+
       res.send({ success: true, message: `Request ${status}` });
     } catch (error) {
       console.error(error);
@@ -116,8 +121,10 @@ module.exports = (getDb) => {
       const ordersCollection = db.orders;
       const usersCollection = db.users;
       const mealsCollection = db.meals;
+
       const usersCount = await usersCollection.countDocuments();
       const mealsCount = await mealsCollection.countDocuments();
+
       const deliveredCount = await ordersCollection.countDocuments({
         status: { $regex: /^delivered$/i },
       });
