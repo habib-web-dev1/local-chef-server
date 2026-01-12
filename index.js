@@ -14,11 +14,15 @@ const app = express();
 app.use(express.json());
 app.use(
   cors({
-    origin: [process.env.CLIENT_URL],
+    origin: [
+      process.env.CLIENT_URL,
+      "https://local-chef-client.vercel.app",
+      "http://localhost:5173",
+    ],
     credentials: true,
   })
 );
-app.use(cookieParser());
+
 // --- Database Connection using native driver ---
 const client = new MongoClient(uri, {
   serverApi: {
@@ -30,7 +34,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
+    // await client.connect();
     const db = client.db("LocalChefBazaarDB"); // Your Database Name
 
     const collections = {
@@ -47,13 +51,32 @@ async function run() {
 
     // --- Custom JWT Middleware (Verification Logic) ---
 
-    const verifyToken = (req, res, next) => {
-      const token = req.cookies?.token; // Ensure this matches the name in res.cookie
+    // const verifyToken = (req, res, next) => {
+    //   const token = req.cookies?.token; // Ensure this matches the name in res.cookie
 
-      if (!token) {
-        // This is where your 401 is likely coming from
-        return res.status(401).send({ message: "No token provided" });
+    //   if (!token) {
+    //     // This is where your 401 is likely coming from
+    //     return res.status(401).send({ message: "No token provided" });
+    //   }
+
+    //   jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
+    //     if (err) {
+    //       return res.status(401).send({ message: "Invalid or expired token" });
+    //     }
+    //     req.user = decoded;
+    //     next();
+    //   });
+    // };
+    const verifyToken = (req, res, next) => {
+      const authHeader = req.headers.authorization;
+
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res
+          .status(401)
+          .send({ message: "No token provided or invalid format" });
       }
+
+      const token = authHeader.split(" ")[1];
 
       jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
         if (err) {
@@ -63,6 +86,7 @@ async function run() {
         next();
       });
     };
+
     // --- Centralized Database Accessor Function ---
     // This is the function passed to all routes/controllers
     const getDb = () => collections;
@@ -91,17 +115,17 @@ async function run() {
     app.use("/admin", adminRoutes);
     app.use("/payment", paymentRoutes); // --- Health Check Endpoint ---
 
-    app.get("/", (req, res) => {
-      res.send("LocalChefBazaar Server is running!");
-    }); // --- Start Server ---
-
-    app.listen(port, () => {
-      console.log(`Server is running on port ${port}`);
-    });
+    // --- Start Server ---
   } catch (err) {
     console.error("MongoDB connection error:", err);
     process.exit(1);
   }
 }
-
+app.get("/", (req, res) => {
+  res.send("LocalChefBazaar Server is running!");
+});
 run();
+app.listen(port, () => {
+  console.log(`Server is running on port ${port}`);
+});
+module.exports = app;

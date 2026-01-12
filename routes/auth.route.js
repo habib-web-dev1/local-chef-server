@@ -2,24 +2,32 @@
 const router = require("express").Router();
 const jwt = require("jsonwebtoken");
 
+// --- Generate JWT ---
 router.post("/jwt", async (req, res) => {
   const user = req.body;
+
+  // 1. Create the token
   const token = jwt.sign(user, process.env.ACCESS_TOKEN_SECRET, {
     expiresIn: "1h",
   });
 
-  res
-    .cookie("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    })
-    .send({ success: true });
+  // ✅ 2. Send the token in the response body
+  // Frontend will receive this and do: localStorage.setItem('access-token', res.data.token)
+  res.send({
+    success: true,
+    token,
+  });
 });
 
-// Also add a logout route to clear the cookie
+// --- Logout ---
+// For LocalStorage, the server doesn't "clear" anything.
+// We just send a success response so the frontend knows to proceed with its local cleanup.
 router.post("/logout", async (req, res) => {
-  res.clearCookie("token", { maxAge: 0 }).send({ success: true });
+  // ✅ 3. No more res.clearCookie()
+  res.send({
+    success: true,
+    message: "Logged out successfully",
+  });
 });
 
 module.exports = router;

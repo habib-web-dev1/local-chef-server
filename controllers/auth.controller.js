@@ -19,14 +19,17 @@ exports.createJwt = (getDb) => async (req, res) => {
       { expiresIn: "7d" }
     );
 
-    res
-      .cookie("token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      })
-      .send({ success: true, role });
+    // res
+    //   .cookie("token", token, {
+    //     httpOnly: true,
+    //     secure: false,
+    //     sameSite: "Lax",
+    //   })
+    res.send({
+      success: true,
+      token, // Frontend will catch this and save to localStorage
+      role,
+    });
   } catch (error) {
     console.error("JWT Error:", error);
     // Send 500 but with a message so we can see what happened
@@ -38,8 +41,9 @@ exports.clearJwt = (req, res) => {
   res
     .clearCookie("token", {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+      secure: true, // Required for Vercel (HTTPS)
+      sameSite: "none", // Required because frontend and backend are different URLs
+      maxAge: 3600000,
     })
     .send({ success: true });
 };
