@@ -99,46 +99,56 @@ module.exports = (getDb) => {
   };
   // GET /api/meals - Public list with search, sort, and pagination
   const getAllMeals = async (req, res) => {
-    const db = getDb(); // Correct access
-    const mealsCollection = db.meals;
-    const {
-      page = 1,
-      limit = 10,
-      search = "",
-      sort = "createdAt",
-      order = "desc",
-    } = req.query;
+    const { meals: collection } = getDb();
+    const { page = 1, limit = 10, search = "", sort, order, category,
+      chef, minPrice, maxPrice, minRating, facets } = req.query;
+    const limitInt = Number(limit);
+    const pageInt = Number(page);
+    const invalid = [search, category, chef].some(
+      value => value !== undefined && typeof value !== "string"
+    ) || [minPrice, maxPrice, minRating].some(
+      value => value !== undefined && (typeof value !== "string" ||
+        !value.trim() || !Number.isFinite(Number(value)) || Number(value) < 0)
+    );
+    if (invalid || Number(minPrice) > Number(maxPrice) || Number(minRating) > 5 ||
+        !Number.isSafeInteger(pageInt) || pageInt < 1 ||
+        !Number.isSafeInteger(limitInt) || limitInt < 1 || limitInt > 1000) {
+      return res.status(400).send({ message: "Invalid meal filters or page" });
+    }
 
-    // ... (rest of getAllMeals logic, unchanged)
-    const limitInt = parseInt(limit);
-    const pageInt = parseInt(page);
+    const query = {};
+    if (search.trim()) {
+      const literal = search.trim().replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+      query.foodName = { $regex: literal, $options: "i" };
+    }
+    if (category) query.category = category;
+    if (chef) query.$or = [{ "chef.name": chef }, { chefName: chef }];
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      query.price = {};
+      if (minPrice !== undefined) query.price.$gte = Number(minPrice);
+      if (maxPrice !== undefined) query.price.$lte = Number(maxPrice);
+    }
+    if (minRating !== undefined) query.rating = { $gte: Number(minRating) };
 
-    const query = search ? { foodName: { $regex: search, $options: "i" } } : {};
-    const sortValue = order === "desc" ? -1 : 1;
-    const sortOption = { [sort]: sortValue };
-    if (sort === "rating") sortOption[sort] = order === "desc" ? -1 : 1;
-    if (sort === "createdAt") sortOption[sort] = -1;
-
+    const field = ["price", "rating", "foodName"].includes(sort) ? sort : "createdAt";
+    const direction = order === "asc" ? 1 : -1;
     try {
-      const meals = await mealsCollection
-        .find(query)
-        .sort(sortOption)
-        .limit(limitInt)
-        .skip((pageInt - 1) * limitInt)
-        .toArray();
-
-      const count = await mealsCollection.countDocuments(query);
-
-      // res.send({
-      //   meals,
-      //   totalPages: Math.ceil(count / limitInt),
-      //   currentPage: pageInt,
-      //   totalItems: count,
-      // });
+      const [meals, totalItems, categories, names, legacy] = await Promise.all([
+        collection.find(query).sort({ [field]: direction, _id: direction })
+          .skip((pageInt - 1) * limitInt).limit(limitInt).toArray(),
+        collection.countDocuments(query),
+        ...(facets === "1" ? ["category", "chef.name", "chefName"].map(
+          key => collection.distinct(key)
+        ) : []),
+      ]);
+      const options = values => [...new Set(values.filter(
+        value => typeof value === "string" && value.trim()
+      ))].sort();
       res.send({
-        meals,
-        totalPages: Math.ceil(count / limitInt),
+        meals, totalItems,
+        totalPages: Math.ceil(totalItems / limitInt),
         currentPage: pageInt,
+        ...(categories && { categories: options(categories), chefs: options([...names, ...legacy]) }),
       });
     } catch (error) {
       console.error("Error fetching all meals:", error);
