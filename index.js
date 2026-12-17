@@ -5,7 +5,9 @@ const cors = require("cors");
 // Import native MongoDB Driver essentials
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const cookieParser = require("cookie-parser");
-const jwt = require("jsonwebtoken");
+const { initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { authentication } = require("./auth");
 require("dotenv").config();
 
 const port = process.env.PORT || 5000;
@@ -47,54 +49,16 @@ async function run() {
       ObjectId: ObjectId, // Expose ObjectId utility
     };
 
-    console.log("MongoDB connected successfully."); // --- Middleware ---
-
-    // --- Custom JWT Middleware (Verification Logic) ---
-
-    // const verifyToken = (req, res, next) => {
-    //   const token = req.cookies?.token; // Ensure this matches the name in res.cookie
-
-    //   if (!token) {
-    //     // This is where your 401 is likely coming from
-    //     return res.status(401).send({ message: "No token provided" });
-    //   }
-
-    //   jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
-    //     if (err) {
-    //       return res.status(401).send({ message: "Invalid or expired token" });
-    //     }
-    //     req.user = decoded;
-    //     next();
-    //   });
-    // };
-    const verifyToken = (req, res, next) => {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return res
-          .status(401)
-          .send({ message: "No token provided or invalid format" });
-      }
-
-      const token = authHeader.split(" ")[1];
-
-      jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
-        if (err) {
-          return res.status(401).send({ message: "Invalid or expired token" });
-        }
-        req.user = decoded;
-        next();
-      });
-    };
-
-    // --- Centralized Database Accessor Function ---
-    // This is the function passed to all routes/controllers
     const getDb = () => collections;
-    const dependencies = { getDb, verifyToken }; //
-    const authRoutes = require("./routes/auth.route");
-    const mealsController = require("./controllers/meals.controller")(getDb);
-    const { updateMealRating } = mealsController;
-    // ALL OTHER ROUTES MUST ACCEPT THE DEPENDENCIES OBJECT
+    const firebase = initializeApp({
+      projectId: process.env.FIREBASE_PROJECT_ID || "local-chef-7aff6",
+    });
+    const auth = getAuth(firebase);
+    const dependencies = {
+      getDb,
+      ...authentication(getDb, token => auth.verifyIdToken(token)),
+    };
+    const { updateMealRating } = require("./controllers/meals.controller")(getDb);
     const userRoutes = require("./routes/users.route")(dependencies);
     const mealRoutes = require("./routes/meals.route")(dependencies);
     const orderRoutes = require("./routes/orders.route")(dependencies);
@@ -106,7 +70,7 @@ async function run() {
     const adminRoutes = require("./routes/admin.route")(dependencies);
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
-    app.use("/auth", authRoutes);
+
     app.use("/users", userRoutes);
     app.use("/meals", mealRoutes);
     app.use("/orders", orderRoutes);

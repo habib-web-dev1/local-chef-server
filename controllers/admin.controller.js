@@ -18,6 +18,7 @@ module.exports = (getDb) => {
   const updateUserRole = async (req, res) => {
     const db = getDb();
     const { role } = req.body;
+    if (req.params.uid === req.user.uid) return res.sendStatus(403);
     if (!["user", "chef", "admin"].includes(role)) {
       return res.status(400).send({ message: "Invalid role" });
     }
@@ -36,6 +37,8 @@ module.exports = (getDb) => {
   const updateUserStatus = async (req, res) => {
     const db = getDb();
     const { status } = req.body;
+    if (req.params.uid === req.user.uid) return res.sendStatus(403);
+    if (!["fraud", "active"].includes(status)) return res.sendStatus(400);
     try {
       const result = await db.users.updateOne(
         { uid: req.params.uid },
@@ -51,6 +54,7 @@ module.exports = (getDb) => {
   const submitRoleRequest = async (req, res) => {
     const db = getDb();
     const { requestType, details } = req.body;
+    if (!["chef-role", "admin-role"].includes(requestType)) return res.sendStatus(400);
     try {
       const newRequest = {
         userId: req.user.uid,
@@ -97,6 +101,12 @@ module.exports = (getDb) => {
       if (!request)
         return res.status(404).send({ message: "Request not found" });
 
+      if (!["approved", "rejected"].includes(status) ||
+          !["chef-role", "admin-role"].includes(request.requestType) ||
+          request.status !== "pending" || request.userId === req.user.uid) {
+        return res.sendStatus(400);
+      }
+
       // 2. Update the request status
       await db.requests.updateOne(
         { _id: new ObjectId(requestId) },
@@ -115,7 +125,7 @@ module.exports = (getDb) => {
           userUpdate.$set["chefDetails.isVerified"] = true;
         }
 
-        await db.users.updateOne({ email: request.userEmail }, userUpdate);
+        await db.users.updateOne({ uid: request.userId, email: request.userEmail }, userUpdate);
       }
 
       res.send({ success: true, message: `Request ${status}` });

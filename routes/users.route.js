@@ -2,15 +2,13 @@
 
 const express = require("express");
 
-module.exports = ({ verifyToken, getDb }) => {
+module.exports = ({ verifyToken, signIn, getDb }) => {
   const router = express.Router();
 
   // 1. Call the controller setup function, passing getDb.
   // 2. Destructure the returned object to get the handler functions.
   const {
-    saveUser,
     getProfile,
-    getUserByEmail,
     updateProfile,
     getAllUsers,
     updateUserRole,
@@ -19,8 +17,7 @@ module.exports = ({ verifyToken, getDb }) => {
   } = require("../controllers/users.controller")(getDb);
   router.get("/top-chefs", getTopChefs);
   // Now use the destructured functions
-  router.get("/:email", verifyToken, getUserByEmail);
-  router.post("/", saveUser);
+  router.post("/", signIn, getProfile);
   router.get("/profile", verifyToken, getProfile);
   router.patch("/profile", verifyToken, updateProfile);
   // Get list of all users (for Admin Dashboard)
