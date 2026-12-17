@@ -58,7 +58,6 @@ module.exports = (getDb) => {
       portion,
       ingredients,
       estimatedDeliveryTime,
-      chef, // <--- Get the nested object
     } = req.body;
 
     const dbUser = req.dbUser; // From verifyChef middleware
@@ -80,10 +79,10 @@ module.exports = (getDb) => {
         ingredients: Array.isArray(ingredients) ? ingredients : [],
         estimatedDeliveryTime,
         chef: {
-          uid: dbUser?.uid || chef?.uid,
-          name: dbUser?.displayName || chef?.name,
-          email: dbUser?.email || chef?.email,
-          chefId: dbUser?.chefId || chef?.chefId || "N/A", // From Admin approval
+          uid: dbUser.uid,
+          name: dbUser.displayName || "Local chef",
+          email: dbUser.email,
+          chefId: dbUser.chefDetails?.chefId || dbUser.chefId || dbUser.uid,
         },
         status: "available",
         rating: 0,

@@ -152,7 +152,8 @@ module.exports = (getDb) => {
       const query = {
         _id: new ObjectId(orderId),
         userUid: userUid,
-        status: "pending", // Safety: Only cancel if still pending
+        status: "pending",
+        "payment.status": { $ne: "paid" },
       };
 
       const updateDoc = {
@@ -200,7 +201,15 @@ module.exports = (getDb) => {
           .send({ message: "Forbidden: This is not your order request" });
       }
 
-      // 3. Update the status
+      const allowed = order.status === "pending"
+        ? ["accepted", "cancelled"]
+        : ["accepted", "processing"].includes(order.status) ? ["delivered"] : [];
+      if (!allowed.includes(status)) {
+        return res.status(409).send({ message: "This order is no longer eligible for that action." });
+      }
+      query.status = order.status;
+      if (status === "cancelled") query["payment.status"] = { $ne: "paid" };
+
       const updateDoc = {
         $set: {
           status: status,
@@ -217,7 +226,7 @@ module.exports = (getDb) => {
           status,
         });
       } else {
-        res.status(400).send({ message: "No changes made to the order" });
+        res.status(409).send({ message: "Order changed or already paid. Refresh and try again." });
       }
     } catch (error) {
       res.status(500).send({ message: "Failed to update order status" });

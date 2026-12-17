@@ -107,13 +107,16 @@ module.exports = (getDb) => {
         return res.sendStatus(400);
       }
 
-      // 2. Update the request status
-      await db.requests.updateOne(
-        { _id: new ObjectId(requestId) },
+      const target = { uid: request.userId, email: request.userEmail };
+      if (status === "approved" && (!target.uid || !target.email || !await db.users.findOne(target))) {
+        return res.status(409).send({ message: "Applicant account no longer matches this request." });
+      }
+      const decision = await db.requests.updateOne(
+        { _id: request._id, status: "pending" },
         { $set: { status, processedAt: new Date() } }
       );
 
-      // 3. If approved, update the user's actual role
+      if (!decision.matchedCount) return res.sendStatus(409);
       if (status === "approved") {
         const roleToAssign =
           request.requestType === "chef-role" ? "chef" : "admin";
@@ -125,7 +128,8 @@ module.exports = (getDb) => {
           userUpdate.$set["chefDetails.isVerified"] = true;
         }
 
-        await db.users.updateOne({ uid: request.userId, email: request.userEmail }, userUpdate);
+        const changed = await db.users.updateOne(target, userUpdate);
+        if (!changed.matchedCount) return res.sendStatus(409);
       }
 
       res.send({ success: true, message: `Request ${status}` });
