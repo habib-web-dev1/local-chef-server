@@ -12,6 +12,7 @@ module.exports = (getDb) => {
     } = db;
 
     const { mealId, quantity, shippingAddress } = req.body;
+    if (!Number.isSafeInteger(quantity) || quantity < 1) return res.sendStatus(400);
     const userUid = req.user.uid;
     const userEmail = req.user.email;
 
@@ -134,7 +135,6 @@ module.exports = (getDb) => {
         .sort({ createdAt: -1 })
         .toArray();
 
-      console.log(`Found ${requests.length} orders for chef: ${chefEmail}`);
       res.send(requests);
     } catch (error) {
       res.status(500).send({ message: "Failed to fetch order requests" });
