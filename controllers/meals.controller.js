@@ -138,7 +138,8 @@ module.exports = (getDb) => {
           .skip((pageInt - 1) * limitInt).limit(limitInt).toArray(),
         collection.countDocuments(query),
         ...(facets === "1" ? ["category", "chef.name", "chefName"].map(
-          key => collection.distinct(key)
+          key => collection.aggregate([{ $group: { _id: "$" + key } }])
+            .toArray().then(rows => rows.map(row => row._id))
         ) : []),
       ]);
       const options = values => [...new Set(values.filter(

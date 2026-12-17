@@ -10,7 +10,10 @@ test("meal search combines literal text, filters, stable paging and distinct opt
     limit(n) { this.size = n; return this; },
     toArray() { return []; },
     countDocuments(query) { assert.deepEqual(query, this.query); return 13; },
-    distinct(key) { return key === "category" ? ["Rice"] : ["Ali", null]; },
+    aggregate([{ $group }]) {
+      const values = $group._id === "$category" ? ["Rice"] : ["Ali", null];
+      return { toArray: async () => values.map(_id => ({ _id })) };
+    },
   };
   const { getAllMeals } = controller(() => ({ meals }));
   let result;
