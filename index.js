@@ -71,6 +71,7 @@ async function run() {
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
 
+    app.use("/email", require("./routes/email.route")(db));
     app.use("/users", userRoutes);
     app.use("/meals", mealRoutes);
     app.use("/orders", orderRoutes);
