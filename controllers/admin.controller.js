@@ -154,57 +154,29 @@ module.exports = (getDb) => {
         status: { $regex: /^(pending|accepted|processing)$/i },
       });
 
-      // 🎯 FIX: Ensure totalPrice is treated as a number
-      const revenueData = await ordersCollection
-        .aggregate([
-          {
-            $match: {
-              // Match if the order is paid OR delivered
-              $or: [
-                { status: { $regex: /^(paid|delivered|confirmed)$/i } },
-                { "payment.status": "paid" },
-              ],
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              total: {
-                $sum: {
-                  $convert: { input: "$totalPrice", to: "double", onError: 0 },
-                },
-              },
-            },
-          },
-        ])
-        .toArray();
-
-      const totalRevenue = revenueData.length > 0 ? revenueData[0].total : 0;
-
-      // 🎯 FIX: Monthly Revenue with proper sorting and mapping
-      const monthlyRevenue = await ordersCollection
-        .aggregate([
-          { $match: { status: { $regex: /^(paid|delivered|confirmed)$/i } } },
-          {
-            $group: {
-              _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
-              revenue: {
-                $sum: {
-                  $convert: { input: "$totalPrice", to: "double", onError: 0 },
-                },
-              },
-            },
-          },
-          { $sort: { _id: 1 } },
-          {
-            $project: {
-              month: "$_id",
-              revenue: 1,
-              _id: 0,
-            },
-          },
-        ])
-        .toArray();
+      // Derive both figures from the same payments, independently of delivery status.
+      const monthlyRevenue = await ordersCollection.aggregate([
+        { $match: { "payment.status": "paid" } },
+        { $group: {
+          _id: { $dateToString: {
+            format: "%Y-%m",
+            date: { $convert: {
+              input: { $ifNull: ["$paidAt", "$createdAt"] },
+              to: "date", onError: null, onNull: null,
+            } },
+            onNull: "Unknown",
+          } },
+          cents: { $sum: { $round: [{ $multiply: [
+            { $convert: { input: "$totalPrice", to: "double", onError: 0, onNull: 0 } },
+            100,
+          ] }, 0] } },
+        } },
+        { $sort: { _id: 1 } },
+        { $project: { month: "$_id", revenue: { $divide: ["$cents", 100] }, _id: 0 } },
+      ]).toArray();
+      const totalRevenue = monthlyRevenue.reduce(
+        (sum, row) => sum + Math.round(row.revenue * 100), 0
+      ) / 100;
 
       const orderStatusData = await ordersCollection
         .aggregate([
