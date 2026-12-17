@@ -9,13 +9,27 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
   }
 
   const createCheckoutSession = async (req, res) => {
-    const order = await ownedOrder(req.body?.order?._id, req.user);
+    const order = await ownedOrder(req.body?.orderId ?? req.body?.order?._id, req.user);
     if (!order) return res.sendStatus(404);
     if (order.payment?.status !== "unpaid" || order.status === "cancelled") {
       return res.sendStatus(409);
     }
 
     try {
+      const previous = order.payment.checkoutSessionId;
+      if (previous) {
+        const cached = await sessions.retrieve(previous);
+        if (cached.status === "open") return res.send({ url: cached.url });
+        if (cached.payment_status === "paid") {
+          // Recover a completed payment if the customer closed the return page.
+          const url = new URL("/dashboard/payment-success", process.env.CLIENT_URL);
+          url.searchParams.set("orderId", String(order._id));
+          url.searchParams.set("session_id", previous);
+          return res.send({ url: url.href });
+        }
+        if (cached.status !== "expired") return res.sendStatus(409);
+      }
+
       const session = await sessions.create({
         payment_method_types: ["card"],
         customer_email: req.user.email,
@@ -40,8 +54,15 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
           orderId: String(order._id),
           userUid: req.user.uid,
         },
-      });
+      }, { idempotencyKey: "order-" + order._id + "-" + (previous || "initial") });
 
+      const saved = await getDb().orders.updateOne(
+        { _id: order._id, userUid: req.user.uid, "payment.status": "unpaid",
+          status: { $ne: "cancelled" },
+          "payment.checkoutSessionId": { $in: [previous || null, session.id] } },
+        { $set: { "payment.checkoutSessionId": session.id } }
+      );
+      if (!saved.matchedCount) return res.sendStatus(409);
       res.send({ url: session.url });
     } catch (error) {
       console.error("Stripe Session Error:", error.message);
@@ -64,17 +85,24 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
           session.amount_total !== Math.round(order.totalPrice * 100)) {
         return res.sendStatus(403);
       }
+      if (order.payment?.status === "paid" && order.payment.transactionId === transactionId) {
+        return res.send({ success: true });
+      }
       const result = await getDb().orders.updateOne(
         { _id: order._id, userUid: req.user.uid, status: { $ne: "cancelled" },
-          $or: [{ "payment.status": "unpaid" }, { "payment.transactionId": transactionId }] },
+          "payment.status": "unpaid" },
         { $set: { "payment.status": "paid", "payment.transactionId": transactionId,
-          paidAt: new Date(session.created * 1000) } }
+          paidAt: new Date() } }
       );
 
       if (result.matchedCount > 0) {
         res.send({ message: "Order updated successfully", success: true });
       } else {
-        res.status(404).send({ message: "Order not found or already paid" });
+        const latest = await ownedOrder(orderId, req.user);
+        if (latest?.payment?.transactionId === transactionId && latest.payment.status === "paid") {
+          return res.send({ success: true });
+        }
+        res.sendStatus(409);
       }
     } catch (error) {
       console.error("Payment verification failed", error.name);

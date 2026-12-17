@@ -12,18 +12,21 @@ test("checkout requires ownership and a matching paid Stripe session", async () 
   let writes = 0;
   const orders = {
     findOne: async filter => filter.userUid === user.uid && filter.userEmail === user.email ? order : null,
-    updateOne: async filter => {
+    updateOne: async (filter, update) => {
       assert.equal(filter.userUid, user.uid);
-      writes++;
+      if (update.$set["payment.checkoutSessionId"]) {
+        order.payment.checkoutSessionId = update.$set["payment.checkoutSessionId"];
+      } else writes++;
       return { matchedCount: 1 };
     },
   };
   const session = { metadata: { orderId: String(id), userUid: user.uid },
     currency: "usd", amount_total: 4000, payment_status: "unpaid", created: 1 };
   const sessions = {
-    create: async options => {
+    create: async (options, config) => {
+      assert.equal(config.idempotencyKey, "order-" + id + "-initial");
       assert.equal(options.line_items[0].price_data.unit_amount, 4000);
-      return { url: "https://example.invalid" };
+      return { id: body.transactionId, url: "https://example.invalid" };
     },
     retrieve: async () => session,
   };
@@ -49,4 +52,14 @@ test("checkout requires ownership and a matching paid Stripe session", async () 
   await api.updateOrderPaymentStatus({ user, body }, res);
   assert.equal(writes, 1);
   assert.equal(res.data.success, true);
+  session.status = "open";
+  session.url = "https://example.invalid/reused";
+  await api.createCheckoutSession({ user, body }, res);
+  assert.equal(res.data.url, session.url);
+  session.status = "complete";
+  process.env.CLIENT_URL = "https://example.invalid";
+  await api.createCheckoutSession({ user, body }, res);
+  const redirect = new URL(res.data.url);
+  assert.equal(redirect.pathname, "/dashboard/payment-success");
+  assert.equal(redirect.searchParams.get("session_id"), body.transactionId);
 });
