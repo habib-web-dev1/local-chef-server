@@ -63,3 +63,16 @@ test("checkout requires ownership and a matching paid Stripe session", async () 
   assert.equal(redirect.pathname, "/dashboard/payment-success");
   assert.equal(redirect.searchParams.get("session_id"), body.transactionId);
 });
+
+test("checkout itemizes discounted portions and charges delivery once", async () => {
+  const order = { _id: new ObjectId(), mealName: "Rice", quantity: 3, unitPrice: 11.04,
+    deliveryFee: 2.5, totalPrice: 35.62, discountPercent: 15, payment: { status: "unpaid" } };
+  let items;
+  const orders = { findOne: async () => order, updateOne: async () => ({ matchedCount: 1 }) };
+  const api = controller(() => ({ orders, ObjectId }), {
+    create: async options => { items = options.line_items; return { id: "cs_test_example" }; },
+  });
+  await api.createCheckoutSession({ body: { orderId: String(order._id) }, user: {} }, { send() {} });
+  assert.deepEqual(items.map(i => [i.price_data.product_data.name, i.price_data.unit_amount, i.quantity]),
+    [["Rice (15% off)", 1104, 3], ["Delivery fee", 250, 1]]);
+});

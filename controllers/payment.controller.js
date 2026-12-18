@@ -30,6 +30,12 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
         if (cached.status !== "expired") return res.sendStatus(409);
       }
 
+      const total = Math.round(order.totalPrice * 100);
+      const unit = Math.round(order.unitPrice * 100);
+      const fee = Math.round((order.deliveryFee ?? 0) * 100);
+      const itemized = Number.isSafeInteger(order.quantity) && order.quantity > 0 &&
+        unit > 0 && fee >= 0 && unit * order.quantity + fee === total;
+      const discount = itemized && order.discountPercent ? " (" + order.discountPercent + "% off)" : "";
       const session = await sessions.create({
         payment_method_types: ["card"],
         customer_email: req.user.email,
@@ -38,14 +44,18 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
             price_data: {
               currency: "usd",
               product_data: {
-                name: order.mealName,
+                name: order.mealName + discount,
                 images: order.mealImage ? [order.mealImage] : [],
                 description: `Chef: ${order.chefName || "Local Chef"}`,
               },
-              unit_amount: Math.round(order.totalPrice * 100),
+              unit_amount: itemized ? unit : total,
             },
-            quantity: 1,
+            quantity: itemized ? order.quantity : 1,
           },
+          ...(itemized && fee ? [{
+            price_data: { currency: "usd", product_data: { name: "Delivery fee" }, unit_amount: fee },
+            quantity: 1,
+          }] : []),
         ],
         mode: "payment",
         success_url: `${process.env.CLIENT_URL}/dashboard/payment-success?orderId=${order._id}&session_id={CHECKOUT_SESSION_ID}`,
