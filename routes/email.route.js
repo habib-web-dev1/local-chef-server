@@ -1,4 +1,3 @@
-const newsletterMail = require("../newsletter-mail");
 const express = require("express");
 const { createHash, randomBytes } = require("node:crypto");
 
@@ -7,8 +6,7 @@ const clean = value => typeof value === "string" ? value.trim() : "";
 const categories = ["general", "order", "chef", "technical", "billing", "feedback"];
 const line = (value, max) => value && value.length <= max && !/[\r\n\0]/.test(value);
 
-module.exports = function emailRoutes(db, env = process.env, request = fetch, createTransport) {
-  const gmail = newsletterMail(env, createTransport);
+module.exports = function emailRoutes(db, env = process.env, request = fetch) {
   const router = express.Router();
   const records = db.collection("emailRequests");
   let index;
@@ -50,9 +48,7 @@ module.exports = function emailRoutes(db, env = process.env, request = fetch, cr
         !categories.includes(category) || !message || message.length > 4000))) {
       return res.sendStatus(400);
     }
-    // Resend still stores confirmed contacts, even when Gmail sends the link.
-    const readyToSend = contact ? env.EMAIL_FROM && env.CONTACT_TO : gmail?.ready ?? env.EMAIL_FROM;
-    if (!env.RESEND_API_KEY || !readyToSend) {
+    if (!env.RESEND_API_KEY || !env.EMAIL_FROM || (contact && !env.CONTACT_TO)) {
       return res.sendStatus(503);
     }
     try {
@@ -73,13 +69,11 @@ module.exports = function emailRoutes(db, env = process.env, request = fetch, cr
         const origin = new URL(env.CLIENT_URL || "https://local-chef-client.vercel.app").origin;
         const link = origin + "/newsletter/confirm#" + token;
         await records.insertOne({ _id: hash(token), email, expiresAt: new Date(Date.now() + 86400000) });
-        const message = {
-          subject: "Confirm your LocalChef newsletter subscription",
+        await resend("emails", {
+          from: env.EMAIL_FROM, to: [email], subject: "Confirm your LocalChef newsletter subscription",
           text: "To receive meal updates, open this link and confirm within 24 hours:\n\n" +
             link + "\n\nIf you didn't request this, ignore this email.",
-        };
-        if (gmail) await gmail.send(email, message);
-        else await resend("emails", { from: env.EMAIL_FROM, to: [email], ...message }, hash(token));
+        }, hash(token));
       }
       res.sendStatus(202);
     } catch {
