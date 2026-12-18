@@ -5,6 +5,9 @@ const controller = require("./controllers/meals.controller");
 test("meal search combines literal text, filters, stable paging and distinct options", async () => {
   const meals = {
     aggregate(stages) {
+      if (stages[1]?.$group?.max) {
+        return { toArray: async () => [{ min: 8, max: 40 }] };
+      }
       const [{ $group }] = stages;
       if (!$group) {
         this.query = stages[0].$match;
@@ -37,13 +40,13 @@ test("meal search combines literal text, filters, stable paging and distinct opt
   assert.equal(meals.offset, 8);
   assert.equal(meals.size, 8);
   assert.deepEqual(result, { meals: [], currentPage: 2, totalPages: 2,
-    totalItems: 13, categories: ["Rice"], chefs: ["Ali"] });
+    totalItems: 13, priceRange: { min: 8, max: 40 }, categories: ["Rice"], chefs: ["Ali"] });
 });
 
 test("invalid filters are rejected before querying meals", async () => {
   const { getAllMeals } = controller(() => ({}));
   for (const query of [{ page: "0" }, { limit: "-1" }, { minRating: "6" },
-    { minPrice: "9", maxPrice: "5" }, { chef: {} }]) {
+    { minPrice: "9", maxPrice: "5" }, { chef: {} }, { category: ["lunch", {}] }, { available: "no" }, { maxMinutes: "-5" }]) {
     let code;
     await getAllMeals({ query }, {
       status(value) { code = value; return this; }, send() {},
@@ -66,4 +69,20 @@ test("public summary counts only active chefs, available dishes and delivered or
   await getSummary({}, { send(data) {
     assert.deepEqual(data, { chefs: 2, dishes: 6, feedback: 3, delivered: 1 });
   } });
+});
+
+test("combined categories, availability and delivery filters run before pagination", async () => {
+  const meals = { aggregate(stages) {
+    const query = stages[0].$match;
+    assert.deepEqual(query.category, { $in: ["breakfast", "lunch"] });
+    assert.equal(query.status, "available");
+    const pattern = query.$expr.$let.vars.estimate.$regexFind.regex;
+    assert.equal(pattern.exec("15-30 mins")[1], "30");
+    assert.equal(pattern.exec("25 minutes")[1], "25");
+    assert.equal(pattern.test("1 hour"), false);
+    return { toArray: async () => [{ meals: [], totals: [] }] };
+  } };
+  await controller(() => ({ meals })).getAllMeals({ query: {
+    category: ["breakfast", "lunch"], available: "1", maxMinutes: "30",
+  } }, { send(value) { assert.equal(value.totalItems, 0); } });
 });

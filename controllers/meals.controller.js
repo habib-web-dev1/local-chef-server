@@ -80,12 +80,15 @@ module.exports = (getDb) => {
   const getAllMeals = async (req, res) => {
     const { meals: collection } = getDb();
     const { page = 1, limit = 10, search = "", sort, order, category,
-      chef, minPrice, maxPrice, minRating, facets } = req.query;
+      chef, minPrice, maxPrice, minRating, maxMinutes, available, facets } = req.query;
     const limitInt = Number(limit);
     const pageInt = Number(page);
-    const invalid = [search, category, chef].some(
+    const categoriesRequested = Array.isArray(category) ? category : [category];
+    const invalid = categoriesRequested.length > 30 ||
+      (available !== undefined && available !== "1") ||
+      [search, chef, ...categoriesRequested].some(
       value => value !== undefined && typeof value !== "string"
-    ) || [minPrice, maxPrice, minRating].some(
+    ) || [minPrice, maxPrice, minRating, maxMinutes].some(
       value => value !== undefined && (typeof value !== "string" ||
         !value.trim() || !Number.isFinite(Number(value)) || Number(value) < 0)
     );
@@ -100,7 +103,21 @@ module.exports = (getDb) => {
       const literal = search.trim().replace(/[.*+?^$()|[\]\\]/g, "\\$&");
       query.foodName = { $regex: literal, $options: "i" };
     }
-    if (category) query.category = category;
+    if (category) query.category = Array.isArray(category) ? { $in: category } : category;
+    if (available) query.status = "available";
+    if (maxMinutes !== undefined) {
+      // Use the upper bound of ranges. Unknown estimates must not appear as zero minutes.
+      query.$expr = { $let: {
+        vars: { estimate: { $regexFind: {
+          input: { $convert: { input: "$estimatedDeliveryTime", to: "string", onError: "", onNull: "" } },
+          regex: /^\s*(?:\d+\s*[-–]\s*)?(\d+)\s*(?:m|min|mins|minute|minutes)?\s*$/i,
+        } } },
+        in: { $and: [
+          { $ne: ["$$estimate", null] },
+          { $lte: [{ $toDouble: { $arrayElemAt: ["$$estimate.captures", 0] } }, Number(maxMinutes)] },
+        ] },
+      } };
+    }
     if (chef) query.$or = [{ "chef.name": chef }, { chefName: chef }];
     if (minPrice !== undefined || maxPrice !== undefined) {
       query.price = {};
@@ -112,7 +129,7 @@ module.exports = (getDb) => {
     const field = ["price", "rating", "foodName"].includes(sort) ? sort : "createdAt";
     const direction = order === "asc" ? 1 : -1;
     try {
-      const [results, categories, names, legacy] = await Promise.all([
+      const [results, categories, names, legacy, bounds] = await Promise.all([
         collection.aggregate([
           { $match: query },
           ...withRatings,
@@ -123,10 +140,13 @@ module.exports = (getDb) => {
             totals: [{ $count: "count" }],
           } },
         ]).toArray(),
-        ...(facets === "1" ? ["category", "chef.name", "chefName"].map(
+        ...(facets === "1" ? [...["category", "chef.name", "chefName"].map(
           key => collection.aggregate([{ $group: { _id: "$" + key } }])
             .toArray().then(rows => rows.map(row => row._id))
-        ) : []),
+        ), collection.aggregate([
+          { $match: { price: { $type: "number", $gte: 0 } } },
+          { $group: { _id: null, min: { $min: "$price" }, max: { $max: "$price" } } },
+        ]).toArray()] : []),
       ]);
       const [{ meals, totals }] = results;
       const totalItems = totals[0]?.count ?? 0;
@@ -137,6 +157,7 @@ module.exports = (getDb) => {
         meals, totalItems,
         totalPages: Math.ceil(totalItems / limitInt),
         currentPage: pageInt,
+        ...(bounds?.length && { priceRange: { min: bounds[0].min, max: bounds[0].max } }),
         ...(categories && { categories: options(categories), chefs: options([...names, ...legacy]) }),
       });
     } catch (error) {
