@@ -1,3 +1,4 @@
+const { withRatings } = require("../meal-ratings");
 // local-chef-server/controllers/users.controller.js
 
 module.exports = (getDb) => {
@@ -98,10 +99,29 @@ module.exports = (getDb) => {
     const db = getCollections();
     try {
       const result = await db.users
-        .find({ role: "chef", status: "active" })
-        .sort({ rating: -1 }) // Sort by highest rating
-        .limit(4) // Only get 4 for the homepage
-        .toArray();
+        .aggregate([
+          { $match: { role: "chef", status: "active" } },
+          { $lookup: {
+            from: "meals", let: { chefId: "$uid" }, as: "menu",
+            pipeline: [
+              { $match: { status: "available", $expr: { $eq: ["$chef.uid", "$$chefId"] } } },
+              ...withRatings,
+              { $project: { points: { $multiply: ["$rating", "$reviewsCount"] }, reviewsCount: 1 } },
+            ],
+          } },
+          { $project: {
+            displayName: 1, photoURL: 1, specialty: 1, totalMeals: { $size: "$menu" },
+            reviewsCount: { $sum: "$menu.reviewsCount" }, points: { $sum: "$menu.points" },
+          } },
+          { $match: { totalMeals: { $gt: 0 } } },
+          { $set: { rating: { $cond: [
+            { $gt: ["$reviewsCount", 0] },
+            { $round: [{ $divide: ["$points", "$reviewsCount"] }, 1] }, 0,
+          ] } } },
+          { $sort: { rating: -1, reviewsCount: -1, _id: 1 } },
+          { $limit: 4 },
+          { $unset: "points" },
+        ]).toArray();
 
       res.send(result);
     } catch (error) {

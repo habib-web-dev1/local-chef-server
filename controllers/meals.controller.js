@@ -1,49 +1,29 @@
+const { withRatings } = require("../meal-ratings");
 // local-chef-server/controllers/meals.controller.js (CORRECTED STRUCTURE)
 
 // The entire file must be exported as a function that accepts 'getDb'
 module.exports = (getDb) => {
   // --- Helper function to recalculate meal rating ---
   const updateMealRating = async (mealId) => {
-    const db = getDb(); // Correct access
-    const reviewsCollection = db.reviews;
-    const mealsCollection = db.meals;
-    const { ObjectId } = db;
-
-    const aggregateResult = await reviewsCollection
-      .aggregate([
-        { $match: { mealId } },
-        {
-          $group: {
-            _id: "$mealId",
-            averageRating: { $avg: "$rating" },
-            count: { $sum: 1 },
-          },
-        },
-      ])
-      .toArray();
-
-    try {
-      if (aggregateResult.length > 0) {
-        const { averageRating, count } = aggregateResult[0];
-        await mealsCollection.updateOne(
-          { _id: new ObjectId(mealId) },
-          {
-            $set: {
-              rating: parseFloat(averageRating.toFixed(1)),
-              reviewsCount: count,
-              updatedAt: new Date(),
-            },
-          }
-        );
-      } else {
-        await mealsCollection.updateOne(
-          { _id: new ObjectId(mealId) },
-          { $set: { rating: 0, reviewsCount: 0, updatedAt: new Date() } }
-        );
-      }
-    } catch (e) {
-      console.error("Failed to update meal rating:", e);
+    const { meals, ObjectId } = getDb();
+    if (!ObjectId.isValid(mealId)) return;
+    const _id = new ObjectId(mealId);
+    const [meal] = await meals.aggregate([{ $match: { _id } }, ...withRatings]).toArray();
+    if (meal) {
+      const { rating, reviewsCount } = meal;
+      await meals.updateOne({ _id }, { $set: { rating, reviewsCount } });
     }
+  };
+
+  const getSummary = async (_req, res) => {
+    const { users, meals, reviews, orders } = getDb();
+    const [chefs, dishes, feedback, delivered] = await Promise.all([
+      users.countDocuments({ role: "chef", status: "active" }),
+      meals.countDocuments({ status: "available" }),
+      reviews.countDocuments({}),
+      orders.countDocuments({ status: "delivered" }),
+    ]);
+    res.send({ chefs, dishes, feedback, delivered });
   };
 
   // POST /api/meals - Create a new meal
@@ -127,20 +107,29 @@ module.exports = (getDb) => {
       if (minPrice !== undefined) query.price.$gte = Number(minPrice);
       if (maxPrice !== undefined) query.price.$lte = Number(maxPrice);
     }
-    if (minRating !== undefined) query.rating = { $gte: Number(minRating) };
+
 
     const field = ["price", "rating", "foodName"].includes(sort) ? sort : "createdAt";
     const direction = order === "asc" ? 1 : -1;
     try {
-      const [meals, totalItems, categories, names, legacy] = await Promise.all([
-        collection.find(query).sort({ [field]: direction, _id: direction })
-          .skip((pageInt - 1) * limitInt).limit(limitInt).toArray(),
-        collection.countDocuments(query),
+      const [results, categories, names, legacy] = await Promise.all([
+        collection.aggregate([
+          { $match: query },
+          ...withRatings,
+          ...(minRating === undefined ? [] : [{ $match: { rating: { $gte: Number(minRating) } } }]),
+          { $facet: {
+            meals: [{ $sort: { [field]: direction, _id: direction } },
+              { $skip: (pageInt - 1) * limitInt }, { $limit: limitInt }],
+            totals: [{ $count: "count" }],
+          } },
+        ]).toArray(),
         ...(facets === "1" ? ["category", "chef.name", "chefName"].map(
           key => collection.aggregate([{ $group: { _id: "$" + key } }])
             .toArray().then(rows => rows.map(row => row._id))
         ) : []),
       ]);
+      const [{ meals, totals }] = results;
+      const totalItems = totals[0]?.count ?? 0;
       const options = values => [...new Set(values.filter(
         value => typeof value === "string" && value.trim()
       ))].sort();
@@ -169,7 +158,9 @@ module.exports = (getDb) => {
     }
 
     try {
-      const meal = await mealsCollection.findOne({ _id: new ObjectId(id) });
+      const [meal] = await mealsCollection.aggregate([
+        { $match: { _id: new ObjectId(id) } }, ...withRatings,
+      ]).toArray();
 
       if (!meal) {
         return res.status(404).send({ message: "Meal not found" });
@@ -203,8 +194,7 @@ module.exports = (getDb) => {
       const query = { "chef.email": chefEmail };
 
       const meals = await mealsCollection
-        .find(query)
-        .sort({ createdAt: -1 })
+        .aggregate([{ $match: query }, ...withRatings, { $sort: { createdAt: -1 } }])
         .toArray();
 
       res.send(meals);
@@ -299,6 +289,7 @@ module.exports = (getDb) => {
   return {
     createMeal,
     getAllMeals,
+    getSummary,
     getMealDetails,
     getChefsMeals,
     updateMeal,

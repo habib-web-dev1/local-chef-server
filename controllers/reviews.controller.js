@@ -1,3 +1,4 @@
+const { reviewFilter } = require("../meal-ratings");
 // local-chef-server/controllers/reviews.controller.js (CORRECTED STRUCTURE)
 
 // This controller now accepts getDb AND the meal rating helper function
@@ -6,6 +7,8 @@ module.exports = (getDb, updateMealRating) => {
   const submitReview = async (req, res) => {
     const { reviews, meals, users, ObjectId } = getDb();
     const { mealId, rating, comment } = req.body; // Expects 'mealId' from frontend
+    if (!["number", "string"].includes(typeof rating) || ![1,2,3,4,5].includes(Number(rating)))
+      return res.status(400).send({ message: "Choose a rating from 1 to 5" });
     const userEmail = req.user.email;
 
     if (!ObjectId.isValid(mealId))
@@ -15,7 +18,7 @@ module.exports = (getDb, updateMealRating) => {
       // 1. Check if user already reviewed this SPECIFIC foodId
       const existingReview = await reviews.findOne({
         reviewerEmail: userEmail,
-        foodId: mealId, // 🎯 Matches your MongoDB field name
+        ...reviewFilter(mealId),
       });
 
       if (existingReview) {
@@ -25,6 +28,7 @@ module.exports = (getDb, updateMealRating) => {
       }
 
       const meal = await meals.findOne({ _id: new ObjectId(mealId) });
+      if (!meal) return res.status(404).send({ message: "Meal not found" });
       const user = await users.findOne({ email: userEmail });
 
       // 2. Create the document in your exact MongoDB format
@@ -59,7 +63,7 @@ module.exports = (getDb, updateMealRating) => {
     try {
       // 🎯 FIX: Use 'foodId' instead of 'mealId' to match your database structure
       const reviews = await reviewsCollection
-        .find({ foodId: req.params.mealId })
+        .find(reviewFilter(req.params.mealId))
         .sort({ createdAt: -1 })
         .toArray();
 
@@ -89,6 +93,8 @@ module.exports = (getDb, updateMealRating) => {
   const updateReview = async (req, res) => {
     const { reviews, ObjectId } = getDb(); // Destructure from getDb
     const { comment, rating } = req.body;
+    if (!["number", "string"].includes(typeof rating) || ![1,2,3,4,5].includes(Number(rating)))
+      return res.status(400).send({ message: "Choose a rating from 1 to 5" });
     const id = req.params.id; // Review _id
     const userEmail = req.user.email; // From verifyToken
 
@@ -118,7 +124,7 @@ module.exports = (getDb, updateMealRating) => {
       );
 
       // MongoDB Node driver returns the document in result (or result.value depending on version)
-      const updatedReview = result.value || result;
+      const updatedReview = result?.value || result;
 
       if (!updatedReview) {
         return res
@@ -127,7 +133,7 @@ module.exports = (getDb, updateMealRating) => {
       }
 
       // 🎯 Use foodId (from your DB format) to update the meal's average rating
-      await updateMealRating(updatedReview.foodId);
+      await updateMealRating(updatedReview.foodId ?? updatedReview.mealId);
 
       res.send({
         message: "Review updated successfully",
@@ -163,7 +169,7 @@ module.exports = (getDb, updateMealRating) => {
       if (result.deletedCount > 0) {
         // 3. Recalculate the rating for the meal this review belonged to
         // In your DB, the meal's ID is stored as 'foodId'
-        await updateMealRating(review.foodId);
+        await updateMealRating(review.foodId ?? review.mealId);
       }
 
       res.send({ message: "Review deleted successfully" });

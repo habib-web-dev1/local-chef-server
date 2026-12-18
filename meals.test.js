@@ -4,13 +4,19 @@ const controller = require("./controllers/meals.controller");
 
 test("meal search combines literal text, filters, stable paging and distinct options", async () => {
   const meals = {
-    find(query) { this.query = query; return this; },
-    sort(sort) { this.order = sort; return this; },
-    skip(n) { this.offset = n; return this; },
-    limit(n) { this.size = n; return this; },
-    toArray() { return []; },
-    countDocuments(query) { assert.deepEqual(query, this.query); return 13; },
-    aggregate([{ $group }]) {
+    aggregate(stages) {
+      const [{ $group }] = stages;
+      if (!$group) {
+        this.query = stages[0].$match;
+        const join = stages.findIndex(stage => stage.$lookup);
+        const filter = stages.findIndex(stage => stage.$match?.rating);
+        assert.ok(join > 0 && filter > join);
+        assert.deepEqual(stages[filter].$match.rating, { $gte: 4 });
+        const facet = stages.at(-1).$facet;
+        assert.deepEqual(facet.totals, [{ $count: "count" }]);
+        [this.order, this.offset, this.size] = facet.meals.map(stage => Object.values(stage)[0]);
+        return { toArray: async () => [{ meals: [], totals: [{ count: 13 }] }] };
+      }
       const values = $group._id === "$category" ? ["Rice"] : ["Ali", null];
       return { toArray: async () => values.map(_id => ({ _id })) };
     },
@@ -25,7 +31,7 @@ test("meal search combines literal text, filters, stable paging and distinct opt
   assert.deepEqual(meals.query, {
     foodName: { $regex: "Pie\\.", $options: "i" },
     category: "Rice", $or: [{ "chef.name": "Ali" }, { chefName: "Ali" }],
-    price: { $gte: 0, $lte: 20 }, rating: { $gte: 4 },
+    price: { $gte: 0, $lte: 20 },
   });
   assert.deepEqual(meals.order, { price: 1, _id: 1 });
   assert.equal(meals.offset, 8);
@@ -44,4 +50,20 @@ test("invalid filters are rejected before querying meals", async () => {
     });
     assert.equal(code, 400);
   }
+});
+
+test("public summary counts only active chefs, available dishes and delivered orders", async () => {
+  const counter = (match, value) => ({ countDocuments(filter) {
+    assert.deepEqual(filter, match);
+    return value;
+  } });
+  const { getSummary } = controller(() => ({
+    users: counter({ role: "chef", status: "active" }, 2),
+    meals: counter({ status: "available" }, 6),
+    reviews: counter({}, 3),
+    orders: counter({ status: "delivered" }, 1),
+  }));
+  await getSummary({}, { send(data) {
+    assert.deepEqual(data, { chefs: 2, dishes: 6, feedback: 3, delivered: 1 });
+  } });
 });

@@ -1,3 +1,4 @@
+const { withRatings } = require("../meal-ratings");
 // local-chef-server/controllers/favorites.controller.js (CORRECTED STRUCTURE)
 
 module.exports = (getDb) => {
@@ -51,6 +52,7 @@ module.exports = (getDb) => {
           },
           { $unwind: "$mealDetails" },
           { $replaceRoot: { newRoot: "$mealDetails" } },
+          ...withRatings,
         ])
         .toArray();
 

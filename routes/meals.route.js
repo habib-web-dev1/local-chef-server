@@ -11,6 +11,7 @@ module.exports = ({ verifyToken, getDb }) => {
   const {
     createMeal,
     getAllMeals,
+    getSummary,
     getMealDetails,
     getChefsMeals,
     updateMeal,
@@ -24,6 +25,7 @@ module.exports = ({ verifyToken, getDb }) => {
   router.get("/my-meals", verifyToken, verifyChef, getChefsMeals);
 
   // 2. PUBLIC LIST
+  router.get("/summary", getSummary);
   router.get("/", getAllMeals);
 
   // 3. DYNAMIC ROUTES LAST
