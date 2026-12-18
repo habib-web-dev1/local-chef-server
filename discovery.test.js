@@ -1,0 +1,27 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const discovery = require("./controllers/discovery");
+
+test("discovery uses qualified orders and available dishes without disclosing order data", async () => {
+  let menu, ranked;
+  const db = {
+    meals: { aggregate(pipeline) { menu = pipeline; return { toArray: async () => [] }; } },
+    orders: { aggregate(pipeline) { ranked = pipeline; return { toArray: async () => [] }; } },
+  };
+  await discovery(() => db)({}, { send(value) {
+    assert.deepEqual(value, { categories: [], newest: [], popular: [] });
+  } });
+  assert.equal(menu[0].$match.status, "available");
+  assert.deepEqual(menu[1].$sort, { createdAt: -1, _id: -1 });
+  const { categories, newest } = menu[2].$facet;
+  assert.deepEqual(categories[1].$group.count, { $sum: 1 });
+  assert.equal(newest[1].$limit, 4);
+  assert.deepEqual(ranked[0].$match.status.$in, ["accepted", "processing", "delivered"]);
+  assert.deepEqual(ranked[1].$group.orders, { $sum: 1 });
+  assert.equal(ranked[4].$match["dish.status"], "available");
+  assert.equal(ranked[5].$sort.orders, -1);
+  assert.equal(ranked[6].$limit, 4);
+  assert.equal(ranked[7].$replaceRoot.newRoot, "$dish");
+  assert.deepEqual(ranked[8].$project, newest[2].$project);
+  assert.equal(ranked[8].$project["chef.email"], undefined);
+});

@@ -25,6 +25,7 @@ module.exports = ({ verifyToken, getDb }) => {
   router.get("/my-meals", verifyToken, verifyChef, getChefsMeals);
 
   // 2. PUBLIC LIST
+  router.get("/discovery", require("../controllers/discovery")(getDb));
   router.get("/summary", getSummary);
   router.get("/", getAllMeals);
 
