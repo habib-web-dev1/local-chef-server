@@ -17,7 +17,7 @@ test("published meals use the approved chef profile", async () => {
   const meals = { insertOne: async value => { meal = value; return { insertedId: 1 }; } };
   const api = require("./controllers/meals.controller")(() => ({ meals }));
   const res = response();
-  await api.createMeal({ dbUser: chef, body: { price: 2, chef: { chefId: "ignored" } } }, res);
+  await api.createMeal({ dbUser: chef, body: { price: 2, foodName: "Soup", category: "lunch", foodImage: "https://example.test/a.jpg", chef: { chefId: "ignored" } } }, res);
   assert.equal(res.code, 201);
   assert.equal(meal.chef.chefId, chef.chefDetails.chefId);
   assert.equal(meal.chef.uid, chef.uid);
@@ -28,9 +28,9 @@ test("chef updates require a valid transition and guard against concurrent chang
   const order = { chefUid: chef.uid, status: "pending" };
   const orders = {
     findOne: async () => order,
-    updateOne: async query => { filter = query; return { modifiedCount: 1 }; },
+    findOneAndUpdate: async query => { filter = query; return order; },
   };
-  const api = require("./controllers/orders.controller")(() => ({ orders, ObjectId }));
+  const api = require("./controllers/orders.controller")(() => ({ orders, ObjectId, client: { withSession: fn => fn({ withTransaction: cb => cb() }) } }));
   const req = { user: chef, params: { id: String(new ObjectId()) }, body: { status: "delivered" } };
   const res = response();
   await api.updateOrderStatus(req, res);

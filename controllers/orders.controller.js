@@ -1,3 +1,5 @@
+const { orderAmounts } = require("../meal-options");
+const { reserve, cancel } = require("../inventory");
 // local-chef-server/controllers/orders.controller.js (CORRECTED STRUCTURE)
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 module.exports = (getDb) => {
@@ -58,7 +60,13 @@ module.exports = (getDb) => {
           { $set: { uid: userUid } }
         );
       }
-      const totalPrice = meal.price * quantity;
+      if ((meal.status && meal.status !== "available") || (meal.stock != null && meal.stock < quantity)) {
+        return res.status(409).send({ message: "This quantity is no longer available." });
+      }
+      const amounts = orderAmounts(meal, quantity);
+      if (req.body.expectedTotal !== undefined && req.body.expectedTotal !== amounts.totalPrice) {
+        return res.status(409).send({ message: "Price changed. Review your updated total before ordering." });
+      }
 
       const newOrder = {
         userUid: userUid, // 🎯 ADD THIS: Crucial for the getMyOrders query
@@ -71,19 +79,21 @@ module.exports = (getDb) => {
         chefEmail: meal.chef.email,
         chefName: meal.chef.name,
         quantity,
-        totalPrice,
+        ...amounts,
         shippingAddress,
         status: "pending",
         payment: { status: "unpaid", transactionId: null },
         createdAt: new Date(),
         updatedAt: new Date(),
       };
-      const result = await ordersCollection.insertOne(newOrder);
+      const result = await reserve(db, meal, newOrder);
+      if (!result) return res.status(409).send({ message: "Stock or pricing changed. Review the meal and try again." });
       res.status(201).send({
         message: "Order created successfully. Proceed to payment.",
         order: { _id: result.insertedId, ...newOrder },
       });
     } catch (error) {
+      if (error instanceof RangeError) return res.status(400).send({ message: error.message });
       console.error("Error placing order:", error);
       res.status(500).send({ message: "Failed to place order" });
     }
@@ -160,7 +170,7 @@ module.exports = (getDb) => {
         $set: { status: "cancelled", updatedAt: new Date() },
       };
 
-      const result = await ordersCollection.updateOne(query, updateDoc);
+      const result = await cancel(db, query, updateDoc);
 
       if (result.modifiedCount > 0) {
         res.send({ success: true, message: "Order cancelled successfully" });
@@ -217,7 +227,8 @@ module.exports = (getDb) => {
         },
       };
 
-      const result = await ordersCollection.updateOne(query, updateDoc);
+      const result = status === "cancelled" ? await cancel(db, query, updateDoc)
+        : await ordersCollection.updateOne(query, updateDoc);
 
       if (result.modifiedCount > 0) {
         res.send({

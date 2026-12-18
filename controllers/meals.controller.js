@@ -1,3 +1,4 @@
+const { mealFields } = require("../meal-options");
 const { withRatings } = require("../meal-ratings");
 // local-chef-server/controllers/meals.controller.js (CORRECTED STRUCTURE)
 
@@ -19,7 +20,7 @@ module.exports = (getDb) => {
     const { users, meals, reviews, orders } = getDb();
     const [chefs, dishes, feedback, delivered] = await Promise.all([
       users.countDocuments({ role: "chef", status: "active" }),
-      meals.countDocuments({ status: "available" }),
+      meals.countDocuments({ status: "available", stock: { $ne: 0 } }),
       reviews.countDocuments({}),
       orders.countDocuments({ status: "delivered" }),
     ]);
@@ -29,16 +30,7 @@ module.exports = (getDb) => {
   // POST /api/meals - Create a new meal
   const createMeal = async (req, res) => {
     const db = getDb();
-    const {
-      foodName,
-      foodImage,
-      price,
-      category,
-      description,
-      portion,
-      ingredients,
-      estimatedDeliveryTime,
-    } = req.body;
+
 
     const dbUser = req.dbUser; // From verifyChef middleware
     if (dbUser?.status === "fraud") {
@@ -50,14 +42,7 @@ module.exports = (getDb) => {
     }
     try {
       const newMeal = {
-        foodName,
-        foodImage,
-        category,
-        description,
-        portion,
-        price: parseFloat(price),
-        ingredients: Array.isArray(ingredients) ? ingredients : [],
-        estimatedDeliveryTime,
+        ...mealFields(req.body),
         chef: {
           uid: dbUser.uid,
           name: dbUser.displayName || "Local chef",
@@ -73,6 +58,7 @@ module.exports = (getDb) => {
       const result = await db.meals.insertOne(newMeal);
       res.status(201).send({ success: true, insertedId: result.insertedId });
     } catch (error) {
+      if (error instanceof RangeError) return res.status(400).send({ message: error.message });
       res.status(500).send({ success: false, message: "Server error" });
     }
   };
@@ -104,7 +90,7 @@ module.exports = (getDb) => {
       query.foodName = { $regex: literal, $options: "i" };
     }
     if (category) query.category = Array.isArray(category) ? { $in: category } : category;
-    if (available) query.status = "available";
+    if (available) Object.assign(query, { status: "available", stock: { $ne: 0 } });
     if (maxMinutes !== undefined) {
       // Use the upper bound of ranges. Unknown estimates must not appear as zero minutes.
       query.$expr = { $let: {
@@ -242,29 +228,27 @@ module.exports = (getDb) => {
         return res.status(403).send({ message: "Unauthorized" });
       }
 
-      // 3. Destructure specifically what you want to allow updating
-      const { foodName, price, ingredients, estimatedDeliveryTime } = req.body;
-
-      const updateDoc = {
-        $set: {
-          foodName,
-          price: parseFloat(price),
-          ingredients: Array.isArray(ingredients) ? ingredients : [],
-          estimatedDeliveryTime,
-          updatedAt: new Date(),
-        },
-      };
-
-      const result = await db.meals.updateOne(query, updateDoc);
-
-      // Return success:true so the frontend check is easy
+      const fields = mealFields(req.body, meal);
+      if ("stock" in fields) {
+        if (req.body.previousStock !== undefined && req.body.previousStock !== (meal.stock ?? null)) {
+          return res.status(409).send({ message: "Stock changed. Reload the meal and try again." });
+        }
+        query.stock = meal.stock ?? null;
+      }
+      const result = await db.meals.updateOne(query, {
+        $set: { ...fields, updatedAt: new Date() },
+      });
+      if (!result.matchedCount) return res.status(409).send({
+        message: "Stock changed while you were editing. Reload the meal and try again.",
+      });
       res.send({
         success: true,
         matchedCount: result.matchedCount,
         modifiedCount: result.modifiedCount,
       });
     } catch (error) {
-      res.status(500).send({ message: "Update failed", error: error.message });
+      if (error instanceof RangeError) return res.status(400).send({ message: error.message });
+      res.status(500).send({ message: "Update failed" });
     }
   };
   // DELETE /api/meals/:id - Delete a meal (Requires verifyChef or verifyAdmin)

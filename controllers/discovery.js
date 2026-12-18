@@ -2,6 +2,8 @@ const { withRatings } = require("../meal-ratings");
 
 // Keep the public feed limited to the fields used by the homepage.
 const card = {
+  deliveryFee: 1, stock: 1, listPrice: 1, discountPercent: 1, photos: 1,
+  cuisine: 1, dietaryPreferences: 1, allergens: 1,
   foodName: 1, foodImage: 1, description: 1, category: 1, price: 1, portion: 1,
   status: 1, estimatedDeliveryTime: 1, createdAt: 1, "chef.name": 1, chefName: 1,
 };
@@ -9,7 +11,7 @@ const newestFirst = { createdAt: -1, _id: -1 };
 
 function discoveryPipelines() {
   const menu = [
-    { $match: { status: "available" } },
+    { $match: { status: "available", stock: { $ne: 0 } } },
     { $sort: newestFirst },
     { $facet: {
       categories: [
@@ -32,7 +34,7 @@ function discoveryPipelines() {
     } },
     { $lookup: { from: "meals", localField: "_id", foreignField: "_id", as: "dish" } },
     { $unwind: "$dish" },
-    { $match: { "dish.status": "available" } },
+    { $match: { "dish.status": "available", "dish.stock": { $ne: 0 } } },
     { $sort: { orders: -1, "dish.createdAt": -1, _id: -1 } },
     { $limit: 4 },
     { $replaceRoot: { newRoot: "$dish" } },

@@ -40,6 +40,7 @@ async function run() {
     const db = client.db("LocalChefBazaarDB"); // Your Database Name
 
     const collections = {
+      client,
       users: db.collection("users"),
       meals: db.collection("meals"),
       orders: db.collection("orders"),

@@ -104,7 +104,7 @@ module.exports = (getDb) => {
           { $lookup: {
             from: "meals", let: { chefId: "$uid" }, as: "menu",
             pipeline: [
-              { $match: { status: "available", $expr: { $eq: ["$chef.uid", "$$chefId"] } } },
+              { $match: { status: "available", stock: { $ne: 0 }, $expr: { $eq: ["$chef.uid", "$$chefId"] } } },
               ...withRatings,
               { $project: { points: { $multiply: ["$rating", "$reviewsCount"] }, reviewsCount: 1 } },
             ],

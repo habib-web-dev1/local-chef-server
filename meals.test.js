@@ -62,7 +62,7 @@ test("public summary counts only active chefs, available dishes and delivered or
   } });
   const { getSummary } = controller(() => ({
     users: counter({ role: "chef", status: "active" }, 2),
-    meals: counter({ status: "available" }, 6),
+    meals: counter({ status: "available", stock: { $ne: 0 } }, 6),
     reviews: counter({}, 3),
     orders: counter({ status: "delivered" }, 1),
   }));
