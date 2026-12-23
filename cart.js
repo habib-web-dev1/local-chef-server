@@ -61,6 +61,12 @@ async function placeCart(db, user, body) {
     return await db.client.withSession(session => session.withTransaction(async () => {
       const previous = await replay(session);
       if (previous) return previous;
+      if (body.syncedCart === true) {
+        const result = await db.carts.updateOne({
+          _id: user.uid, requestId, items: items.map(({ mealId, quantity }) => ({ mealId, quantity })),
+        }, { $set: { items: [], requestId: String(new ObjectId()) } }, { session });
+        if (!result.matchedCount) throw new RangeError("Your cart changed. Refresh and check the updated items.");
+      }
       const meals = await db.meals.find({ _id: { $in: items.map(i => new ObjectId(i.mealId)) } }, { session }).toArray();
       const { groups, totalPrice } = quote(items, meals);
       validateDelivery(destination, meals);
@@ -79,6 +85,7 @@ async function placeCart(db, user, body) {
       const orders = groups.map((group, index) => ({
         ...group, _id: index ? new ObjectId() : root,
         ...(index ? {} : { cartRequest: signature }),
+        holdUntil: new Date(now.getTime() + 15 * 60000),
         checkoutId: requestId, checkoutTotal: totalPrice, checkoutCount: groups.length,
         mealName: group.items.map(i => i.mealName).join(", "), mealImage: group.items[0].mealImage,
         userUid: user.uid, userEmail: user.email, userName: user.displayName || user.name,
@@ -119,4 +126,4 @@ function stripeLines(orders) {
   });
 }
 
-module.exports = { placeCart, quote, updatePayment, stripeLines };
+module.exports = { validate, placeCart, quote, updatePayment, stripeLines };

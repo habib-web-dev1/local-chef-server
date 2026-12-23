@@ -1,3 +1,4 @@
+const { reconcile } = require("../recovery");
 const { updatePayment, stripeLines } = require("../cart");
 const { settle } = require("../fulfillment");
 // local-chef-server/controllers/payment.controller.js
@@ -20,6 +21,10 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
 
     try {
       const previous = order.payment.checkoutSessionId;
+      if (!previous && order.holdUntil && new Date(order.holdUntil) <= new Date()) {
+        await reconcile(getDb(), order, sessions);
+        return res.status(409).send({ message: "Your reservation expired. Please reorder." });
+      }
       if (previous) {
         const cached = await sessions.retrieve(previous);
         if (cached.status === "open") return res.send({ url: cached.url });
@@ -29,6 +34,10 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
           url.searchParams.set("orderId", String(order._id));
           url.searchParams.set("session_id", previous);
           return res.send({ url: url.href });
+        }
+        if (cached.status === "expired" && order.holdUntil) {
+          await reconcile(getDb(), order, sessions);
+          return res.status(409).send({ message: "Checkout expired. Please reorder." });
         }
         if (cached.status !== "expired") return res.sendStatus(409);
       }
@@ -48,7 +57,11 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
             cartLines.reduce((sum, line) => sum + line.price_data.unit_amount * line.quantity, 0)
               !== Math.round(order.checkoutTotal * 100)) return res.sendStatus(409);
       }
+      // Use a stable expiry for Stripe idempotency. Allow at least 31 minutes
+      // even if payment starts just before the initial reservation ends.
+      const expires = order.holdUntil && Math.floor(new Date(order.createdAt).getTime()/1000) + 46*60;
       const session = await sessions.create({
+        ...(expires ? { expires_at: expires } : {}),
         payment_method_types: ["card"],
         customer_email: req.user.email,
         line_items: cartLines || [
@@ -71,7 +84,7 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
         ],
         mode: "payment",
         success_url: `${process.env.CLIENT_URL}/dashboard/payment-success?orderId=${order._id}&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${process.env.CLIENT_URL}/dashboard/my-orders?canceled=true`,
+        cancel_url: `${process.env.CLIENT_URL}/dashboard/my-orders?canceled=true&focus=${order._id}`,
         metadata: {
           orderId: String(order._id),
           userUid: req.user.uid,
@@ -82,7 +95,8 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
         { _id: order._id, userUid: req.user.uid, "payment.status": "unpaid",
           status: { $ne: "cancelled" },
           "payment.checkoutSessionId": { $in: [previous || null, session.id] } },
-        { $set: { "payment.checkoutSessionId": session.id } }
+        { $set: { "payment.checkoutSessionId": session.id,
+          ...(expires ? { holdUntil: new Date(session.expires_at * 1000) } : {}) } }
       );
       if (!saved.matchedCount) {
         await sessions.expire(session.id);
@@ -113,5 +127,16 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
     }
   };
 
-  return { createCheckoutSession, updateOrderPaymentStatus };
+  async function recoverPayment(req, res) {
+    let order = await ownedOrder(req.body?.orderId, req.user);
+    if (order?.checkoutId) order = await ownedOrder(order.checkoutId, req.user);
+    if (!order) return res.sendStatus(404);
+    try {
+      const status = await reconcile(getDb(), order, sessions);
+      res.send({ status });
+    } catch {
+      res.status(503).send({ message: "Payment could not be verified. Check again before paying." });
+    }
+  }
+  return { createCheckoutSession, updateOrderPaymentStatus, recoverPayment };
 };

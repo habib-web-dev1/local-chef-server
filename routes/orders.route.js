@@ -17,6 +17,7 @@ module.exports = ({ verifyToken, getDb }) => {
   } = require("../controllers/orders.controller")(getDb);
 
   router.post("/", verifyToken, placeOrder);
+  router.get("/:id/receipt", verifyToken, require("../receipt").receipt(getDb));
   router.get("/my-orders", verifyToken, getMyOrders);
 
   // NEW: Specific route for users to cancel their own order

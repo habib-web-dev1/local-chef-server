@@ -23,6 +23,7 @@ function maintenance(getDb) {
     const db = getDb();
     const released = await releaseAbandoned(db);
     const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+    await require("./recovery").sweep(db, stripe.checkout.sessions, 50);
     const pending = await db.orders.find({ status: "cancelled", "payment.status": "refund_pending" })
       .sort({ updatedAt: 1 }).limit(25).toArray();
     let errors = 0;

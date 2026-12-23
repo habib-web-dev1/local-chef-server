@@ -85,6 +85,7 @@ module.exports = (getDb) => {
       }
 
       const newOrder = {
+        holdUntil: new Date(Date.now() + 15 * 60000),
         trackingVersion: 1, history: [{ status: "pending", at: new Date() }],
         userUid: userUid, // 🎯 ADD THIS: Crucial for the getMyOrders query
         userName: user.displayName || user.name,

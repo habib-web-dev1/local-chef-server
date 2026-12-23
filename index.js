@@ -47,6 +47,7 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
+      carts: db.collection("carts"),
       addressBooks: db.collection("addressBooks"),
       notifications: db.collection("notifications"),
       ObjectId: ObjectId, // Expose ObjectId utility
@@ -81,9 +82,14 @@ async function run() {
 
 
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
+    app.use("/cart", require("./routes/cart.route")(dependencies));
     app.use("/addresses", require("./routes/addresses.route")(dependencies));
     app.use("/notifications", require("./routes/notifications.route")(dependencies));
     app.use("/users", userRoutes);
+    collections.orders.createIndex({ holdUntil: 1 }, { sparse: true })
+      .catch(error => console.error("Hold index unavailable", error.code));
+    app.use(["/meals", "/orders"], require("./recovery").onActivity(collections,
+      require("stripe")(process.env.STRIPE_SECRET_KEY).checkout.sessions));
     app.use("/meals", mealRoutes);
     app.use("/orders", orderRoutes);
     app.use("/reviews", reviewRoutes);
