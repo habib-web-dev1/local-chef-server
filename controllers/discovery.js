@@ -27,7 +27,9 @@ function discoveryPipelines() {
     } },
   ];
   const popular = [
-    { $match: { status: { $in: ["accepted", "processing", "delivered"] } } },
+    { $match: { status: { $in: ["accepted", "processing", "out_for_delivery", "delivered"] } } },
+    { $project: { mealId: { $ifNull: ["$items.mealId", ["$mealId"]] } } },
+    { $unwind: "$mealId" },
     { $group: {
       _id: { $convert: { input: "$mealId", to: "objectId", onError: null, onNull: null } },
       orders: { $sum: 1 },

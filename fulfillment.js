@@ -1,3 +1,4 @@
+const { updatePayment } = require("./cart");
 const { cancel } = require("./inventory");
 
 const nextStage = { pending: "accepted", accepted: "processing", processing: "out_for_delivery", out_for_delivery: "delivered" };
@@ -8,8 +9,8 @@ const change = (status, fields = {}) => {
 
 function matches(order, session) {
   return session.payment_status === "paid" && session.currency === "usd" &&
-    session.amount_total === Math.round(order.totalPrice * 100) &&
-    session.metadata?.orderId === String(order._id) && session.metadata.userUid === order.userUid &&
+    session.amount_total === Math.round((order.checkoutTotal ?? order.totalPrice) * 100) &&
+    session.metadata?.orderId === String(order.checkoutId || order._id) && session.metadata.userUid === order.userUid &&
     (!order.payment.checkoutSessionId || order.payment.checkoutSessionId === session.id);
 }
 
@@ -17,7 +18,7 @@ function matches(order, session) {
 async function settle(db, order, session) {
   if (!matches(order, session)) return false;
   if (order.payment.status === "paid") return order.payment.transactionId === session.id;
-  const result = await db.orders.updateOne({
+  const result = await updatePayment(db, order, {
     _id: order._id, userUid: order.userUid, status: { $ne: "cancelled" },
     "payment.status": "unpaid", "payment.checkoutSessionId": { $in: [null, session.id] },
   }, change("paid", {

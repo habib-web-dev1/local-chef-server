@@ -1,3 +1,4 @@
+const { updatePayment, stripeLines } = require("../cart");
 const { settle } = require("../fulfillment");
 // local-chef-server/controllers/payment.controller.js
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
@@ -10,7 +11,8 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
   }
 
   const createCheckoutSession = async (req, res) => {
-    const order = await ownedOrder(req.body?.orderId ?? req.body?.order?._id, req.user);
+    let order = await ownedOrder(req.body?.orderId ?? req.body?.order?._id, req.user);
+    if (order?.checkoutId) order = await ownedOrder(order.checkoutId, req.user);
     if (!order) return res.sendStatus(404);
     if (order.payment?.status !== "unpaid" || order.status === "cancelled") {
       return res.sendStatus(409);
@@ -37,10 +39,19 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
       const itemized = Number.isSafeInteger(order.quantity) && order.quantity > 0 &&
         unit > 0 && fee >= 0 && unit * order.quantity + fee === total;
       const discount = itemized && order.discountPercent ? " (" + order.discountPercent + "% off)" : "";
+      let cartLines;
+      if (order.checkoutId) {
+        const parts = await getDb().orders.find({ checkoutId: order.checkoutId, userUid: req.user.uid,
+          status: "pending", "payment.status": "unpaid" }).sort({ _id: 1 }).toArray();
+        cartLines = stripeLines(parts);
+        if (parts.length !== order.checkoutCount ||
+            cartLines.reduce((sum, line) => sum + line.price_data.unit_amount * line.quantity, 0)
+              !== Math.round(order.checkoutTotal * 100)) return res.sendStatus(409);
+      }
       const session = await sessions.create({
         payment_method_types: ["card"],
         customer_email: req.user.email,
-        line_items: [
+        line_items: cartLines || [
           {
             price_data: {
               currency: "usd",
@@ -67,7 +78,7 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
         },
       }, { idempotencyKey: "order-" + order._id + "-" + (previous || "initial") });
 
-      const saved = await getDb().orders.updateOne(
+      const saved = await updatePayment(getDb(), order,
         { _id: order._id, userUid: req.user.uid, "payment.status": "unpaid",
           status: { $ne: "cancelled" },
           "payment.checkoutSessionId": { $in: [previous || null, session.id] } },

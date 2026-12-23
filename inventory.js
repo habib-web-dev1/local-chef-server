@@ -20,10 +20,21 @@ async function reserve(db, meal, order) {
 async function cancel(db, filter, update) {
   return db.client.withSession(session => session.withTransaction(async () => {
     const order = await db.orders.findOneAndUpdate(filter, update, { session, returnDocument: "before" });
-    if (order?.reservedStock) {
+    const cancelled = order ? [order] : [];
+    if (order?.checkoutId && order.payment.status === "unpaid") {
+      const siblings = await db.orders.find({ checkoutId: order.checkoutId, userUid: order.userUid,
+        _id: { $ne: order._id }, status: "pending", "payment.status": "unpaid" }, { session }).toArray();
+      if (siblings.length + 1 !== order.checkoutCount) throw new Error("Inconsistent checkout");
+      for (const sibling of siblings) {
+        await db.orders.updateOne({ _id: sibling._id }, update, { session });
+        cancelled.push(sibling);
+      }
+    }
+    for (const item of cancelled.flatMap(o => o.items || [o])) {
+      if (!item.reservedStock) continue;
       await db.meals.updateOne(
-        { _id: new db.ObjectId(order.mealId), stock: { $type: "number" } },
-        { $inc: { stock: order.quantity } }, { session }
+        { _id: new db.ObjectId(item.mealId), stock: { $type: "number" } },
+        { $inc: { stock: item.quantity } }, { session }
       );
     }
     return { modifiedCount: order ? 1 : 0 };

@@ -1,3 +1,4 @@
+const { placeCart } = require("../cart");
 const { orderAmounts } = require("../meal-options");
 const { nextStage, change, cancelPending, refundOrder } = require("../fulfillment");
 const { reserve } = require("../inventory");
@@ -14,6 +15,15 @@ module.exports = (getDb) => {
       ObjectId,
     } = db;
 
+    if (req.body?.items !== undefined) {
+      try {
+        const order = await placeCart(db, req.dbUser, req.body);
+        return res.status(201).send({ order: { _id: order._id } });
+      } catch (error) {
+        if (error instanceof RangeError) return res.status(409).send({ message: error.message });
+        return res.status(500).send({ message: "Check My Orders before retrying checkout." });
+      }
+    }
     const { mealId, quantity, shippingAddress } = req.body;
     if (!Number.isSafeInteger(quantity) || quantity < 1) return res.sendStatus(400);
     const userUid = req.user.uid;
@@ -112,7 +122,7 @@ module.exports = (getDb) => {
       const query = { userEmail: email };
 
       const orders = await db.orders
-        .find(query)
+        .find(query, { projection: { cartRequest: 0 } })
         .sort({ createdAt: -1 })
         .toArray();
 
@@ -144,7 +154,7 @@ module.exports = (getDb) => {
               "cancelled",
             ],
           },
-        })
+        }, { projection: { cartRequest: 0, checkoutTotal: 0 } })
         .sort({ createdAt: -1 })
         .toArray();
 
@@ -168,6 +178,7 @@ module.exports = (getDb) => {
         if (!owner) return res.sendStatus(403);
         let changed = false;
         if (status === "cancelled" && order.status === "pending") {
+          if (chef && order.checkoutCount > 1 && order.payment.status === "unpaid") return res.sendStatus(409);
           changed = await cancelPending(db, stripe, order, chef ? "Declined by chef" : "Cancelled by customer");
         } else if (status === "cancelled" && order.status === "cancelled" &&
             order.payment?.status === "refund_pending") {
