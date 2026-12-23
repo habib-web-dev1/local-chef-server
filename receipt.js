@@ -1,8 +1,8 @@
-const PDFDocument = require("pdfkit");
 const money = n => "$" + Number(n).toFixed(2);
 const printable = new Set(["paid", "refund_pending", "refund_failed", "refunded"]);
 
-function renderReceipt(parts, output) {
+async function renderReceipt(parts, output) {
+  const { default: PDFDocument } = await import("pdfkit");
   const pdf = new PDFDocument({ size: "A4", margin: 46, info: { Title: "LocalChef Bazaar receipt" } });
   pdf.pipe(output);
   const order = parts[0];
@@ -65,7 +65,7 @@ function receipt(getDb) {
       parts.some(row => !printable.has(row.payment?.status))) return res.sendStatus(409);
     res.set("Cache-Control", "private, no-store");
     res.attachment("LocalChef-" + order._id + ".pdf");
-    renderReceipt(parts, res);
+    await renderReceipt(parts, res);
   };
 }
 

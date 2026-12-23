@@ -27,7 +27,7 @@ test("receipt generator creates a complete PDF for multiple kitchens including r
   const chunks = [];
   stream.on("data", chunk => chunks.push(chunk));
   const done = new Promise((resolve, reject) => stream.on("end",resolve).on("error",reject));
-  renderReceipt(["paid","refunded"].map(status=>({ _id:new ObjectId(), payment:{status},
+  await renderReceipt(["paid","refunded"].map(status=>({ _id:new ObjectId(), payment:{status},
     userEmail:"test@example.org", mealName:"Soup", totalPrice:8, deliveryFee:1, quantity:1 })), stream);
   await done;
   const pdf = Buffer.concat(chunks).toString("latin1");
