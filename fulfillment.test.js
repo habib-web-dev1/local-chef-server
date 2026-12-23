@@ -95,3 +95,22 @@ test("chef cannot skip stages or start unpaid preparation", async () => {
   }
   assert.equal(events.length, 5);
 });
+
+test("daily cleanup rechecks unpaid reservations and excludes opened sessions", async () => {
+  const { releaseAbandoned } = require("./maintenance");
+  const { db, order, stock } = fixture();
+  db.orders.find = filter => {
+    assert.equal(filter.trackingVersion, 1);
+    assert.equal(filter.createdAt.$lte.getTime(), 0);
+    return { limit: () => ({ toArray: async () => [order] }) };
+  };
+  const update = db.orders.findOneAndUpdate;
+  db.orders.findOneAndUpdate = (filter, change) => {
+    assert.equal(filter["payment.checkoutSessionId"], null);
+    return order.payment.checkoutSessionId ? null : update(filter, change);
+  };
+  assert.equal(await releaseAbandoned(db, 86400000), 0);
+  delete order.payment.checkoutSessionId;
+  assert.equal(await releaseAbandoned(db, 86400000), 1);
+  assert.equal(stock(), 2);
+});

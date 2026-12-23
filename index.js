@@ -52,6 +52,7 @@ async function run() {
 
     const getDb = () => collections;
     app.post("/payment/webhook", express.raw({ type: "application/json" }), require("./webhook")(getDb));
+    app.get("/maintenance/orders", require("./maintenance").maintenance(getDb));
     app.use(express.json());
     const firebase = initializeApp({
       projectId: process.env.FIREBASE_PROJECT_ID || "local-chef-7aff6",

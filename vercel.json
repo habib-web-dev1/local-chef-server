@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "crons": [{ "path": "/maintenance/orders", "schedule": "0 2 * * *" }],
   "builds": [
     {
       "src": "index.js",
