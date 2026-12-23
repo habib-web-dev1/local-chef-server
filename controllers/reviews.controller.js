@@ -1,3 +1,4 @@
+const { notify, send } = require("../notifications");
 const { reviewFilter } = require("../meal-ratings");
 const { visible, mealId, parseReview, present } = require("../review-data");
 const { ObjectId } = require("mongodb");
@@ -40,6 +41,8 @@ module.exports = (getDb, updateMealRating) => {
         reviewerName: req.dbUser.displayName || req.user.name, reviewerImage: req.dbUser.photoURL || req.user.image,
       });
       await updateMealRating(id);
+      await notify(db, () => send(db, meal.chef?.uid, "review/" + result.insertedId, "reviews",
+        "New customer review", meal.foodName, "kitchen-reviews?focus=" + result.insertedId, "chef"));
       res.status(201).send({ _id: result.insertedId });
     } catch (error) {
       if (error.code === 11000) return duplicate();
@@ -87,6 +90,11 @@ module.exports = (getDb, updateMealRating) => {
     const update = remove ? { $unset: { reply: "" } } :
       { $set: { reply: { text: text.trim(), at: new Date(), chefUid: req.user.uid } } };
     const result = await db.reviews.updateOne(filter, update);
+    if (result.matchedCount && !remove && !row.reply) await notify(db, async () => {
+      const uid = row.reviewerUid || (row.reviewerEmail && (await db.users.findOne({ email: row.reviewerEmail }))?.uid);
+      await send(db, uid, "reply/" + row._id, "reviews", "Your chef replied",
+        row.mealName || "View your review", "my-reviews?focus=" + row._id);
+    });
     res.sendStatus(result.matchedCount ? 200 : 409);
   };
 
@@ -101,6 +109,15 @@ module.exports = (getDb, updateMealRating) => {
     }, fields);
     if (!row) return res.sendStatus(404);
     if (target === "review") await updateMealRating(mealId(row));
+    const reply = target === "reply";
+    if (Boolean(reply ? row.replyHidden : row.hidden) !== hidden) await notify(getDb(), async () => {
+      const uid = reply ? row.reply.chefUid : row.reviewerUid ||
+        (row.reviewerEmail && (await getDb().users.findOne({ email: row.reviewerEmail }))?.uid);
+      await send(getDb(), uid, "moderation/" + row._id + "/" + (row.moderation?.length || 0), "account",
+        (reply ? "Chef reply" : "Review") + (hidden ? " hidden by moderator" : " restored"),
+        row.mealName || "Review update", (reply ? "kitchen-reviews" : "my-reviews") + "?focus=" + row._id,
+        reply ? "chef" : "personal");
+    });
     res.send({ success: true });
   };
 

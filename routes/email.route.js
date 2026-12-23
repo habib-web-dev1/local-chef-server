@@ -1,3 +1,4 @@
+const { notify, admins } = require("../notifications");
 const express = require("express");
 const { createHash, randomBytes } = require("node:crypto");
 
@@ -6,7 +7,7 @@ const clean = value => typeof value === "string" ? value.trim() : "";
 const categories = ["general", "order", "chef", "technical", "billing", "feedback"];
 const line = (value, max) => value && value.length <= max && !/[\r\n\0]/.test(value);
 
-module.exports = function emailRoutes(db, env = process.env, request = fetch) {
+module.exports = function emailRoutes(db, env = process.env, request = fetch, inbox = {}) {
   const router = express.Router();
   const records = db.collection("emailRequests");
   let index;
@@ -63,7 +64,10 @@ module.exports = function emailRoutes(db, env = process.env, request = fetch) {
           subject: "[LocalChef " + category + "] " + subject,
           text: ["From: " + name, "Reply to: " + email, "", message].join("\n"),
         };
-        await resend("emails", payload, hash(JSON.stringify(payload) + Math.floor(Date.now() / 60000)));
+        const key = hash(JSON.stringify(payload) + Math.floor(Date.now() / 60000));
+        await resend("emails", payload, key);
+        await notify(inbox, () => admins(inbox, "contact/" + key, "account", "New support message",
+          "Check the support inbox for a " + category + " inquiry.", "notifications?filter=account"));
       } else {
         const token = randomBytes(32).toString("hex");
         const origin = new URL(env.CLIENT_URL || "https://local-chef-client.vercel.app").origin;

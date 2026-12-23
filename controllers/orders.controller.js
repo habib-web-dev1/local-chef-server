@@ -1,3 +1,4 @@
+const { checkoutEvent, orderEvent, notify } = require("../notifications");
 const { placeCart } = require("../cart");
 const { orderAmounts } = require("../meal-options");
 const { nextStage, change, cancelPending, refundOrder } = require("../fulfillment");
@@ -18,6 +19,7 @@ module.exports = (getDb) => {
     if (req.body?.items !== undefined) {
       try {
         const order = await placeCart(db, req.dbUser, req.body);
+        await checkoutEvent(db, order, "pending");
         return res.status(201).send({ order: { _id: order._id } });
       } catch (error) {
         if (error instanceof RangeError) return res.status(409).send({ message: error.message });
@@ -100,6 +102,7 @@ module.exports = (getDb) => {
       };
       const result = await reserve(db, meal, newOrder);
       if (!result) return res.status(409).send({ message: "Stock or pricing changed. Review the meal and try again." });
+      await checkoutEvent(db, { ...newOrder, _id: result.insertedId }, "pending");
       res.status(201).send({
         message: "Order created successfully. Proceed to payment.",
         order: { _id: result.insertedId, ...newOrder },
@@ -189,6 +192,7 @@ module.exports = (getDb) => {
             _id: order._id, status: order.status, "payment.status": "paid",
           }, change(status, { status }));
           changed = result.modifiedCount > 0;
+          if (changed) await notify(db, () => orderEvent(db, order, status));
         }
         if (!changed) return res.status(409).send({ message: "Check payment and refresh the order before trying again." });
         return res.send({ success: true, status });

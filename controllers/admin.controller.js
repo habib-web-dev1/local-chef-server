@@ -1,3 +1,4 @@
+const { notify, send, admins } = require("../notifications");
 // local-chef-server/controllers/admin.controller.js
 
 module.exports = (getDb) => {
@@ -73,6 +74,9 @@ module.exports = (getDb) => {
         { $setOnInsert: newRequest }, { upsert: true }
       );
       if (!result.upsertedCount) return res.status(409).send({ message: "This application is already pending." });
+      await notify(db, () => admins(db, "application/" + result.upsertedId, "account",
+        "New role application", requestType === "chef-role" ? "Chef access requested" : "Admin access requested",
+        "manage-requests?focus=" + result.upsertedId));
       res.status(201).send({ insertedId: result.upsertedId });
     } catch (error) {
       res.status(500).send({ message: "Request submission failed" });
@@ -137,6 +141,8 @@ module.exports = (getDb) => {
         const changed = await db.users.updateOne(target, { $set: change }, { session });
         if (!changed.matchedCount) throw new Error("Request changed");
       }));
+      await notify(db, () => send(db, request.userId, "application/" + request._id + "/" + status, "account",
+        "Application " + status, request.requestType === "chef-role" ? "Chef access" : "Admin access", "profile"));
       res.send({ success: true, message: `Request ${status}` });
     } catch (error) {
       if (error.message === "Request changed") return res.sendStatus(409);
@@ -195,7 +201,11 @@ module.exports = (getDb) => {
         ])
         .toArray();
 
+      const failedRefunds = await ordersCollection.find(
+        { "payment.status": "refund_failed" }, { projection: { _id: 1, totalPrice: 1 } }
+      ).toArray();
       res.send({
+        failedRefunds,
         users: usersCount,
         meals: mealsCount,
         revenue: totalRevenue,

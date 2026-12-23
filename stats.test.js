@@ -4,6 +4,7 @@ const admin = require("./controllers/admin.controller");
 
 test("monthly and overall revenue agree and exclude unpaid deliveries", async () => {
   const collection = {
+    find: () => ({ toArray: async () => [] }),
     countDocuments: async () => 0,
     aggregate(pipeline) {
       if (!pipeline[0].$match) return { toArray: async () => [] };

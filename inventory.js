@@ -1,3 +1,4 @@
+const { notify, orderEvent } = require("./notifications");
 // Reserve inventory and insert the order together. A failed insert rolls back the reservation.
 async function reserve(db, meal, order) {
   return db.client.withSession(session => session.withTransaction(async () => {
@@ -18,7 +19,7 @@ async function reserve(db, meal, order) {
 }
 
 async function cancel(db, filter, update) {
-  return db.client.withSession(session => session.withTransaction(async () => {
+  const rows = await db.client.withSession(session => session.withTransaction(async () => {
     const order = await db.orders.findOneAndUpdate(filter, update, { session, returnDocument: "before" });
     const cancelled = order ? [order] : [];
     if (order?.checkoutId && order.payment.status === "unpaid") {
@@ -37,8 +38,15 @@ async function cancel(db, filter, update) {
         { $inc: { stock: item.quantity } }, { session }
       );
     }
-    return { modifiedCount: order ? 1 : 0 };
+    return cancelled;
   }));
+  await notify(db, async () => {
+    for (const order of rows) {
+      await orderEvent(db, order, "cancelled", update.$set.cancellationReason);
+      if (update.$set["payment.status"] === "refund_pending") await orderEvent(db, order, "refund_pending");
+    }
+  });
+  return { modifiedCount: rows.length ? 1 : 0 };
 }
 
 module.exports = { reserve, cancel };

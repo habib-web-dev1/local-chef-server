@@ -1,3 +1,4 @@
+const { checkoutEvent, notify, orderEvent } = require("./notifications");
 const { updatePayment } = require("./cart");
 const { cancel } = require("./inventory");
 
@@ -25,7 +26,10 @@ async function settle(db, order, session) {
     "payment.status": "paid", "payment.transactionId": session.id,
     "payment.intent": session.payment_intent, paidAt: new Date(),
   }));
-  if (result.matchedCount) return true;
+  if (result.matchedCount) {
+    await checkoutEvent(db, order, "paid");
+    return true;
+  }
   const latest = await db.orders.findOne({ _id: order._id });
   return latest?.payment?.status === "paid" && latest.payment.transactionId === session.id;
 }
@@ -42,7 +46,11 @@ async function recordRefund(db, refund) {
   };
   if (refund.currency !== "usd" || !refund.payment_intent) return;
   const fields = { "payment.refundId": refund.id, "payment.status": status };
-  await db.orders.updateOne(query, status === "refund_pending" ? { $set: fields } : change(status, fields));
+  const result = await db.orders.updateOne(query, status === "refund_pending" ? { $set: fields } : change(status, fields));
+  if (result?.matchedCount) await notify(db, async () => {
+    const order = await db.orders.findOne({ _id: query._id });
+    if (order) await orderEvent(db, order, status);
+  });
 }
 
 async function refundOrder(db, stripe, order) {

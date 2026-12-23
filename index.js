@@ -47,10 +47,13 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
+      notifications: db.collection("notifications"),
       ObjectId: ObjectId, // Expose ObjectId utility
     };
 
     const getDb = () => collections;
+    collections.notifications.createIndex({ uid: 1, dismissed: 1, createdAt: -1, _id: -1 })
+      .catch(err => console.error("Inbox index unavailable", err.code));
     app.post("/payment/webhook", express.raw({ type: "application/json" }), require("./webhook")(getDb));
     app.get("/maintenance/orders", require("./maintenance").maintenance(getDb));
     app.use("/reviews", express.json({ limit: "1700kb" }));
@@ -76,7 +79,8 @@ async function run() {
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
 
-    app.use("/email", require("./routes/email.route")(db));
+    app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
+    app.use("/notifications", require("./routes/notifications.route")(dependencies));
     app.use("/users", userRoutes);
     app.use("/meals", mealRoutes);
     app.use("/orders", orderRoutes);
