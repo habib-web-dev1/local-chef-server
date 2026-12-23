@@ -4,6 +4,11 @@ const { withRatings } = require("../meal-ratings");
 // local-chef-server/controllers/meals.controller.js (CORRECTED STRUCTURE)
 
 // The entire file must be exported as a function that accepts 'getDb'
+const kitchen = user => ({ $or: [
+  { "chef.uid": user.uid },
+  { "chef.uid": null, "chef.email": user.email },
+] });
+
 module.exports = (getDb) => {
   // --- Helper function to recalculate meal rating ---
   const updateMealRating = async (mealId) => {
@@ -189,17 +194,7 @@ module.exports = (getDb) => {
     const mealsCollection = db.meals;
 
     try {
-      // Extract email from the decoded token (verifyToken middleware)
-      const chefEmail = req.user?.email;
-
-      if (!chefEmail) {
-        return res
-          .status(401)
-          .send({ message: "Unauthorized: No email in token" });
-      }
-
-      // Query by email to ensure we get exactly this chef's meals
-      const query = { "chef.email": chefEmail };
+      const query = kitchen(req.user);
 
       const meals = await mealsCollection
         .aggregate([{ $match: query }, ...withRatings, { $sort: { createdAt: -1 } }])
@@ -218,16 +213,11 @@ module.exports = (getDb) => {
     const id = req.params.id;
 
     try {
-      const query = { _id: new ObjectId(id) };
+      const query = { _id: new ObjectId(id), ...kitchen(req.user) };
 
-      // 1. Fetch to verify ownership
+      // Fetch only meals owned by this kitchen.
       const meal = await db.meals.findOne(query);
       if (!meal) return res.status(404).send({ message: "Meal not found" });
-
-      // 2. Security Check (Ensure only the owner updates)
-      if (meal.chef.email !== req.user.email) {
-        return res.status(403).send({ message: "Unauthorized" });
-      }
 
       const fields = mealFields(req.body, meal);
       if ("stock" in fields) {
@@ -271,17 +261,9 @@ module.exports = (getDb) => {
           .send({ success: false, message: "Meal not found" });
       }
 
-      // 2. Security: Only the chef who created it (or an admin) can delete it
-      if (meal.chef.email !== req.user.email && req.dbUser.role !== "admin") {
-        return res.status(403).send({
-          success: false,
-          message: "Forbidden: You cannot delete this meal",
-        });
-      }
-
-      // 3. Perform the delete
+      if (req.dbUser.role !== "admin") Object.assign(query, kitchen(req.user));
       const result = await mealsCollection.deleteOne(query);
-
+      if (!result.deletedCount) return res.sendStatus(403);
       res.send({ success: true, deletedCount: result.deletedCount });
     } catch (error) {
       console.error("Delete Error:", error);

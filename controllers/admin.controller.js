@@ -56,6 +56,9 @@ module.exports = (getDb) => {
     const { requestType, details } = req.body;
     if (!["chef-role", "admin-role"].includes(requestType)) return res.sendStatus(400);
     try {
+      if (req.dbUser.role === "admin" || (requestType === "chef-role" && req.dbUser.role === "chef")) {
+        return res.status(409).send({ message: "Your account already has this access." });
+      }
       const newRequest = {
         userId: req.user.uid,
         userName: req.user.displayName,
@@ -65,8 +68,12 @@ module.exports = (getDb) => {
         status: "pending",
         createdAt: new Date(),
       };
-      const result = await db.requests.insertOne(newRequest);
-      res.status(201).send(result);
+      const result = await db.requests.updateOne(
+        { userId: req.user.uid, requestType, status: "pending" },
+        { $setOnInsert: newRequest }, { upsert: true }
+      );
+      if (!result.upsertedCount) return res.status(409).send({ message: "This application is already pending." });
+      res.status(201).send({ insertedId: result.upsertedId });
     } catch (error) {
       res.status(500).send({ message: "Request submission failed" });
     }
@@ -107,33 +114,32 @@ module.exports = (getDb) => {
         return res.sendStatus(400);
       }
 
-      const target = { uid: request.userId, email: request.userEmail };
+      const target = { uid: request.userId, email: request.userEmail, status: "active",
+        role: request.requestType === "chef-role" ? "user" : { $in: ["chef", "user"] } };
       if (status === "approved" && (!target.uid || !target.email || !await db.users.findOne(target))) {
-        return res.status(409).send({ message: "Applicant account no longer matches this request." });
+        return res.status(409).send({ message: "Applicant is inactive or no longer eligible for this role." });
       }
-      const decision = await db.requests.updateOne(
-        { _id: request._id, status: "pending" },
-        { $set: { status, processedAt: new Date() } }
-      );
-
-      if (!decision.matchedCount) return res.sendStatus(409);
-      if (status === "approved") {
-        const roleToAssign =
-          request.requestType === "chef-role" ? "chef" : "admin";
-        const userUpdate = { $set: { role: roleToAssign } };
-
-        if (roleToAssign === "chef") {
-          userUpdate.$set["chefDetails.chefId"] =
-            chefId || `chef-${Date.now()}`;
-          userUpdate.$set["chefDetails.isVerified"] = true;
+      // Commit the role and its decision together, including for legacy null chef profiles.
+      await db.client.withSession(session => session.withTransaction(async () => {
+        const decision = await db.requests.updateOne(
+          { _id: request._id, status: "pending" },
+          { $set: { status, processedAt: new Date() } }, { session }
+        );
+        if (!decision.matchedCount) throw new Error("Request changed");
+        if (status !== "approved") return;
+        const applicant = await db.users.findOne(target, { session });
+        if (!applicant) throw new Error("Request changed");
+        const change = { role: request.requestType === "chef-role" ? "chef" : "admin" };
+        if (change.role === "chef") {
+          change.chefDetails = { ...applicant.chefDetails, isVerified: true,
+            chefId: applicant.chefDetails?.chefId || chefId || "chef-" + request._id };
         }
-
-        const changed = await db.users.updateOne(target, userUpdate);
-        if (!changed.matchedCount) return res.sendStatus(409);
-      }
-
+        const changed = await db.users.updateOne(target, { $set: change }, { session });
+        if (!changed.matchedCount) throw new Error("Request changed");
+      }));
       res.send({ success: true, message: `Request ${status}` });
     } catch (error) {
+      if (error.message === "Request changed") return res.sendStatus(409);
       console.error(error);
       res.status(500).send({ message: "Processing failed" });
     }
@@ -155,7 +161,7 @@ module.exports = (getDb) => {
         status: { $regex: /^delivered$/i },
       });
       const pendingCount = await ordersCollection.countDocuments({
-        status: { $regex: /^(pending|accepted|processing)$/i },
+        status: { $regex: /^(pending|accepted|processing|out_for_delivery)$/i },
       });
 
       // Derive both figures from the same payments, independently of delivery status.
@@ -230,6 +236,7 @@ module.exports = (getDb) => {
             },
           },
           { $project: { userDetails: 0 } },
+          { $sort: { createdAt: -1, _id: -1 } },
         ])
         .toArray();
 

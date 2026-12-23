@@ -14,7 +14,7 @@ module.exports = (getDb) => {
     const db = getCollections();
     // 🎯 Added 'address' here so it actually saves to DB
     const { displayName, photoURL, bio, address } = req.body;
-    const userEmail = req.user.email;
+    const owner = { uid: req.user.uid, email: req.user.email };
     const { specialty } = req.body;
     if (req.dbUser?.role === "chef" && specialty !== undefined &&
       (typeof specialty !== "string" || specialty.length > 100)) {
@@ -22,8 +22,7 @@ module.exports = (getDb) => {
     } // Use email from the verified token
 
     try {
-      // 🎯 Find by email instead of UID
-      const user = await db.users.findOne({ email: userEmail });
+      const user = await db.users.findOne(owner);
       if (!user) return res.status(404).send({ message: "User not found" });
 
       // Build the update object
@@ -48,7 +47,7 @@ module.exports = (getDb) => {
       }
 
       const result = await db.users.findOneAndUpdate(
-        { email: userEmail }, // 🎯 Match by email
+        owner,
         { $set: updateFields },
         { returnDocument: "after" }
       );
@@ -99,6 +98,7 @@ module.exports = (getDb) => {
           },
         }
       );
+      if (!result.matchedCount) return res.sendStatus(404);
       res.send(result);
     } catch (error) {
       res.status(500).send({ message: "Failed to update user" });

@@ -52,3 +52,27 @@ test("approval does not close a request when the applicant is missing", async ()
     body: { status: "approved" } }, res);
   assert.equal(res.code, 409);
 });
+
+test("a repeated pending application returns a conflict", async () => {
+  const requests = { updateOne(filter, update, options) {
+    assert.deepEqual(filter, { userId: chef.uid, requestType: "admin-role", status: "pending" });
+    assert.equal(update.$setOnInsert.userEmail, chef.email);
+    assert.equal(options.upsert, true);
+    return { upsertedCount: 0 };
+  }};
+  const res = response();
+  await require("./controllers/admin.controller")(() => ({ requests })).submitRoleRequest(
+    { user: chef, dbUser: chef, body: { requestType: "admin-role" } }, res);
+  assert.equal(res.code, 409);
+});
+
+test("chef edit reads and writes by UID with fallback only for legacy meals", async () => {
+  const meals = { findOne(filter) {
+    assert.deepEqual(filter.$or, [{ "chef.uid": chef.uid }, { "chef.uid": null, "chef.email": chef.email }]);
+    return null;
+  }};
+  const res = response();
+  await require("./controllers/meals.controller")(() => ({ meals, ObjectId })).updateMeal(
+    { user: chef, params: { id: String(new ObjectId()) } }, res);
+  assert.equal(res.code, 404);
+});
