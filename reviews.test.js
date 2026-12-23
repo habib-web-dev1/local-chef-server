@@ -27,3 +27,19 @@ test("public output omits personal and moderation data and hidden replies", asyn
   assert.equal(row.reply, null);
   assert.doesNotMatch(JSON.stringify(row), /private-id|secret|customer@|reviewerUid|moderation/);
 });
+
+test("moderation hides a chef reply from the customer dashboard until restored", async () => {
+  const row = { ...review, hidden: true, replyHidden: true, reply: { text: "moderated" } };
+  for (const mode of ["mine", "meal", "latest", "public"]) {
+    const [result] = await present({}, [row], mode);
+    assert.equal(result.reply, null);
+    if (mode === "mine") assert.equal(result.hidden, true);
+  }
+  for (const mode of ["chef", "admin"]) {
+    const [result] = await present({}, [row], mode);
+    assert.equal(result.reply.text, "moderated");
+    assert.equal(result.replyHidden, true);
+  }
+  const [restored] = await present({}, [{ ...row, replyHidden: false }], "mine");
+  assert.equal(restored.reply.text, "moderated");
+});

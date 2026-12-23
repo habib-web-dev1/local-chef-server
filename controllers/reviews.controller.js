@@ -20,7 +20,7 @@ module.exports = (getDb, updateMealRating) => {
     }
     const cursor = db.reviews.find(filter, fields).sort({ createdAt: -1, _id: -1 });
     if (mode === "latest") cursor.limit(6);
-    res.send(await present(db, await cursor.toArray(), ["mine", "admin", "chef"].includes(mode)));
+    res.send(await present(db, await cursor.toArray(), mode));
   };
 
   const submitReview = async (req, res) => {

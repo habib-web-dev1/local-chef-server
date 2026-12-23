@@ -33,7 +33,9 @@ function purchased(review, orders) {
     (order.items || [order]).some(item => String(item.mealId) === mealId(review)));
 }
 
-async function present(db, rows, internal = false) {
+async function present(db, rows, mode = "public") {
+  const internal = ["mine", "admin", "chef"].includes(mode);
+  const canInspectReply = mode === "admin" || mode === "chef";
   const ids = [...new Set(rows.map(mealId))].flatMap(id => ObjectId.isValid(id) ? [id, new ObjectId(id)] : [id]);
   const orders = rows.length && db.orders ? await db.orders.find({
     status: "delivered", "payment.status": "paid",
@@ -45,7 +47,7 @@ async function present(db, rows, internal = false) {
     reviewerImage: text(row.reviewerImage), rating: Number(row.rating), comment: text(row.comment),
     createdAt: row.createdAt, updatedAt: row.updatedAt, verified: purchased(row, orders),
     helpfulCount: row.helpfulBy?.length || 0, photoCount: row.photoCount || 0,
-    reply: row.reply && (!row.replyHidden || internal) ? { text: row.reply.text, at: row.reply.at } : null,
+    reply: row.reply && (!row.replyHidden || canInspectReply) ? { text: row.reply.text, at: row.reply.at } : null,
     ...(internal ? { hidden: !!row.hidden, replyHidden: !!row.replyHidden } : {}),
   }));
 }
