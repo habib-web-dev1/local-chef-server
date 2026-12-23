@@ -15,6 +15,9 @@ module.exports = ({ verifyToken, signIn, getDb }) => {
     verifyAdmin,
     getTopChefs,
   } = require("../controllers/users.controller")(getDb);
+  const storefront = require("../storefronts").handler(getDb);
+  router.get("/chefs", storefront);
+  router.get("/chefs/:id", storefront);
   router.get("/top-chefs", getTopChefs);
   // Now use the destructured functions
   router.post("/", signIn, getProfile);

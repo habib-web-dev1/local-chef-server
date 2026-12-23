@@ -1,8 +1,9 @@
+const { withStore } = require("../storefronts");
 const { withRatings } = require("../meal-ratings");
 
 // Keep the public feed limited to the fields used by the homepage.
 const card = {
-  deliveryFee: 1, stock: 1, listPrice: 1, discountPercent: 1, photos: 1,
+  storeId: 1, storeName: 1, deliveryFee: 1, stock: 1, listPrice: 1, discountPercent: 1, photos: 1,
   cuisine: 1, dietaryPreferences: 1, allergens: 1,
   foodName: 1, foodImage: 1, description: 1, category: 1, price: 1, portion: 1,
   status: 1, estimatedDeliveryTime: 1, createdAt: 1, "chef.name": 1, chefName: 1,
@@ -22,7 +23,7 @@ function discoveryPipelines() {
       ],
       newest: [
         { $match: { createdAt: { $type: "date" } } },
-        { $limit: 4 }, { $project: card }, ...withRatings,
+        { $limit: 4 }, ...withStore, { $project: card }, ...withRatings,
       ],
     } },
   ];
@@ -40,7 +41,7 @@ function discoveryPipelines() {
     { $sort: { orders: -1, "dish.createdAt": -1, _id: -1 } },
     { $limit: 4 },
     { $replaceRoot: { newRoot: "$dish" } },
-    { $project: card },
+    ...withStore, { $project: card },
     ...withRatings,
   ];
   return { menu, popular };

@@ -1,3 +1,4 @@
+const { withStore } = require("../storefronts");
 const { mealFields } = require("../meal-options");
 const { withRatings } = require("../meal-ratings");
 // local-chef-server/controllers/meals.controller.js (CORRECTED STRUCTURE)
@@ -122,7 +123,7 @@ module.exports = (getDb) => {
           ...(minRating === undefined ? [] : [{ $match: { rating: { $gte: Number(minRating) } } }]),
           { $facet: {
             meals: [{ $sort: { [field]: direction, _id: direction } },
-              { $skip: (pageInt - 1) * limitInt }, { $limit: limitInt }],
+              { $skip: (pageInt - 1) * limitInt }, { $limit: limitInt }, ...withStore],
             totals: [{ $count: "count" }],
           } },
         ]).toArray(),
@@ -166,7 +167,7 @@ module.exports = (getDb) => {
 
     try {
       const [meal] = await mealsCollection.aggregate([
-        { $match: { _id: new ObjectId(id) } }, ...withRatings,
+        { $match: { _id: new ObjectId(id) } }, ...withRatings, ...withStore,
       ]).toArray();
 
       if (!meal) {

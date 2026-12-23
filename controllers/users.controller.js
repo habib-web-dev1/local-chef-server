@@ -1,4 +1,4 @@
-const { withRatings } = require("../meal-ratings");
+const { handler } = require("../storefronts");
 // local-chef-server/controllers/users.controller.js
 
 module.exports = (getDb) => {
@@ -14,7 +14,12 @@ module.exports = (getDb) => {
     const db = getCollections();
     // 🎯 Added 'address' here so it actually saves to DB
     const { displayName, photoURL, bio, address } = req.body;
-    const userEmail = req.user.email; // Use email from the verified token
+    const userEmail = req.user.email;
+    const { specialty } = req.body;
+    if (req.dbUser?.role === "chef" && specialty !== undefined &&
+      (typeof specialty !== "string" || specialty.length > 100)) {
+      return res.status(400).send({ message: "Use up to 100 characters for your specialty." });
+    } // Use email from the verified token
 
     try {
       // 🎯 Find by email instead of UID
@@ -23,9 +28,9 @@ module.exports = (getDb) => {
 
       // Build the update object
       const updateFields = {
-        displayName,
-        photoURL,
-        address, // 🎯 Ensure address is saved
+        ...(displayName !== undefined && { displayName }),
+        ...(photoURL !== undefined && { photoURL }),
+        ...(address !== undefined && { address }),
         updatedAt: new Date(),
       };
 
@@ -34,7 +39,12 @@ module.exports = (getDb) => {
         (user.role === "chef" || user.role === "admin") &&
         bio !== undefined
       ) {
-        updateFields["chefDetails.bio"] = bio;
+        if (typeof bio !== "string") return res.sendStatus(400);
+        if (user.chefDetails === null) updateFields.chefDetails = { bio };
+        else updateFields["chefDetails.bio"] = bio;
+      }
+      if (user.role === "chef" && specialty !== undefined) {
+        updateFields.specialty = specialty.trim();
       }
 
       const result = await db.users.findOneAndUpdate(
@@ -95,40 +105,7 @@ module.exports = (getDb) => {
     }
   };
   // GET /users/top-chefs - Public: Fetch top 4 active chefs
-  const getTopChefs = async (req, res) => {
-    const db = getCollections();
-    try {
-      const result = await db.users
-        .aggregate([
-          { $match: { role: "chef", status: "active" } },
-          { $lookup: {
-            from: "meals", let: { chefId: "$uid" }, as: "menu",
-            pipeline: [
-              { $match: { status: "available", stock: { $ne: 0 }, $expr: { $eq: ["$chef.uid", "$$chefId"] } } },
-              ...withRatings,
-              { $project: { points: { $multiply: ["$rating", "$reviewsCount"] }, reviewsCount: 1 } },
-            ],
-          } },
-          { $project: {
-            displayName: 1, photoURL: 1, specialty: 1, totalMeals: { $size: "$menu" },
-            reviewsCount: { $sum: "$menu.reviewsCount" }, points: { $sum: "$menu.points" },
-          } },
-          { $match: { totalMeals: { $gt: 0 } } },
-          { $set: { rating: { $cond: [
-            { $gt: ["$reviewsCount", 0] },
-            { $round: [{ $divide: ["$points", "$reviewsCount"] }, 1] }, 0,
-          ] } } },
-          { $sort: { rating: -1, reviewsCount: -1, _id: 1 } },
-          { $limit: 4 },
-          { $unset: "points" },
-        ]).toArray();
-
-      res.send(result);
-    } catch (error) {
-      console.error("Error fetching top chefs:", error);
-      res.status(500).send({ message: "Failed to fetch top chefs" });
-    }
-  };
+  const getTopChefs = handler(getDb, true);
   // --- 🎯 THE RETURN OBJECT ---
   // All keys here must match your destructuring in users.route.js
   return {

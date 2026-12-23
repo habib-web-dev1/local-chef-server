@@ -22,6 +22,6 @@ test("discovery uses qualified orders and available dishes without disclosing or
   assert.equal(ranked[7].$sort.orders, -1);
   assert.equal(ranked[8].$limit, 4);
   assert.equal(ranked[9].$replaceRoot.newRoot, "$dish");
-  assert.deepEqual(ranked[10].$project, newest[2].$project);
-  assert.equal(ranked[10].$project["chef.email"], undefined);
+  assert.deepEqual(ranked[13].$project, newest[5].$project);
+  assert.equal(ranked[13].$project["chef.email"], undefined);
 });
