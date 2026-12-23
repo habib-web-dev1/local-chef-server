@@ -11,7 +11,7 @@ const withRatings = [
   { $lookup: {
     from: "reviews",
     let: { dish: { $toString: "$_id" } },
-    pipeline: [{ $match: { $expr: { $eq: [mealKey, "$$dish"] } } }, ...validScore],
+    pipeline: [{ $match: { hidden: { $ne: true }, $expr: { $eq: [mealKey, "$$dish"] } } }, ...validScore],
     as: "scores",
   } },
   { $set: {

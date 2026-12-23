@@ -1,203 +1,119 @@
 const { reviewFilter } = require("../meal-ratings");
-// local-chef-server/controllers/reviews.controller.js (CORRECTED STRUCTURE)
+const { visible, mealId, parseReview, present } = require("../review-data");
+const { ObjectId } = require("mongodb");
+const author = user => ({ $or: [{ reviewerUid: user.uid },
+  { reviewerUid: null, reviewerEmail: user.email }] });
+const invalid = res => res.status(400).send({ message: "Check the rating, comment and photos." });
+const fields = { projection: { images: 0 } };
 
-// This controller now accepts getDb AND the meal rating helper function
 module.exports = (getDb, updateMealRating) => {
-  // POST /api/reviews - Submit a new review (Requires verifyToken)
+  const list = mode => async (req, res) => {
+    const db = getDb();
+    let filter = visible;
+    if (mode === "meal") filter = { ...visible, ...reviewFilter(req.params.mealId) };
+    if (mode === "mine") filter = author(req.user);
+    if (mode === "admin") filter = {};
+    if (mode === "chef") {
+      const dishes = await db.meals.find({ "chef.uid": req.user.uid }, { projection: { _id: 1 } }).toArray();
+      const ids = dishes.flatMap(d => [d._id, String(d._id)]);
+      filter = { ...visible, $or: [{ foodId: { $in: ids } }, { mealId: { $in: ids } }] };
+    }
+    const cursor = db.reviews.find(filter, fields).sort({ createdAt: -1, _id: -1 });
+    if (mode === "latest") cursor.limit(6);
+    res.send(await present(db, await cursor.toArray(), ["mine", "admin", "chef"].includes(mode)));
+  };
+
   const submitReview = async (req, res) => {
-    const { reviews, meals, users, ObjectId } = getDb();
-    const { mealId, rating, comment } = req.body; // Expects 'mealId' from frontend
-    if (!["number", "string"].includes(typeof rating) || ![1,2,3,4,5].includes(Number(rating)))
-      return res.status(400).send({ message: "Choose a rating from 1 to 5" });
-    const userEmail = req.user.email;
-
-    if (!ObjectId.isValid(mealId))
-      return res.status(400).send({ message: "Invalid Meal ID" });
-
-    try {
-      // 1. Check if user already reviewed this SPECIFIC foodId
-      const existingReview = await reviews.findOne({
-        reviewerEmail: userEmail,
-        ...reviewFilter(mealId),
-      });
-
-      if (existingReview) {
-        return res
-          .status(400)
-          .send({ message: "You already reviewed this meal." });
-      }
-
-      const meal = await meals.findOne({ _id: new ObjectId(mealId) });
-      if (!meal) return res.status(404).send({ message: "Meal not found" });
-      const user = await users.findOne({ email: userEmail });
-
-      // 2. Create the document in your exact MongoDB format
-      const newReview = {
-        foodId: mealId,
-        mealName: meal.foodName,
-        reviewerEmail: userEmail,
-        reviewerName: user?.displayName || req.user.name,
-        reviewerImage: user?.photoURL || req.user.image,
-        rating: parseFloat(rating),
-        comment,
-        createdAt: new Date(),
-      };
-
-      const result = await reviews.insertOne(newReview);
-      await updateMealRating(mealId);
-
-      res.status(201).send({
-        message: "Success",
-        review: { _id: result.insertedId, ...newReview },
-      });
-    } catch (error) {
-      res.status(500).send({ message: "Failed to submit review" });
-    }
-  };
-
-  // GET /api/reviews/meal/:mealId - Fetch reviews for a specific meal (Public)
-  const getMealReviews = async (req, res) => {
     const db = getDb();
-    const reviewsCollection = db.reviews;
-
+    const id = req.body.mealId;
+    const content = parseReview(req.body);
+    if (!content || typeof id !== "string" || !/^[a-f0-9]{24}$/.test(id)) return invalid(res);
+    const meal = await db.meals.findOne({ _id: new ObjectId(id) });
+    if (!meal) return res.sendStatus(404);
+    if (meal.chef?.uid === req.user.uid) return res.status(403).send({ message: "You cannot review your own meal." });
+    const duplicate = () => res.status(409).send({ message: "You already reviewed this meal." });
+    if (await db.reviews.findOne({ ...author(req.user), ...reviewFilter(id) }, fields)) return duplicate();
     try {
-      // 🎯 FIX: Use 'foodId' instead of 'mealId' to match your database structure
-      const reviews = await reviewsCollection
-        .find(reviewFilter(req.params.mealId))
-        .sort({ createdAt: -1 })
-        .toArray();
-
-      res.send(reviews);
+      const result = await db.reviews.insertOne({
+        ...content, foodId: id, mealName: meal.foodName, createdAt: new Date(),
+        reviewerUid: req.user.uid, reviewerEmail: req.user.email,
+        reviewerName: req.dbUser.displayName || req.user.name, reviewerImage: req.dbUser.photoURL || req.user.image,
+      });
+      await updateMealRating(id);
+      res.status(201).send({ _id: result.insertedId });
     } catch (error) {
-      console.error("Error fetching meal reviews:", error);
-      res.status(500).send({ message: "Failed to fetch reviews" });
+      if (error.code === 11000) return duplicate();
+      throw error;
     }
   };
 
-  // GET /api/reviews/my-reviews - Fetch all reviews by the current user (Requires verifyToken)
-  const getMyReviews = async (req, res) => {
+  const edit = remove => async (req, res) => {
     const db = getDb();
-    const reviewsCollection = db.reviews;
-    try {
-      const reviews = await reviewsCollection
-        .find({ reviewerEmail: req.user.email }) // Match the field used in submitReview
-        .sort({ createdAt: -1 })
-        .toArray();
-      res.send(reviews);
-    } catch (error) {
-      res.status(500).send({ message: "Failed to fetch reviews" });
-    }
+    const filter = { _id: new ObjectId(req.params.id), ...author(req.user) };
+    const content = remove ? null : parseReview(req.body);
+    if (!remove && !content) return invalid(res);
+    const row = remove ? await db.reviews.findOneAndDelete(filter, fields) :
+      await db.reviews.findOneAndUpdate(filter, { $set: { ...content, updatedAt: new Date() } }, fields);
+    if (!row) return res.sendStatus(404);
+    await updateMealRating(mealId(row));
+    res.send({ success: true });
   };
 
-  // PATCH /api/reviews/:id - Update a user's review (Requires verifyToken)
-  const updateReview = async (req, res) => {
-    const { reviews, ObjectId } = getDb(); // Destructure from getDb
-    const { comment, rating } = req.body;
-    if (!["number", "string"].includes(typeof rating) || ![1,2,3,4,5].includes(Number(rating)))
-      return res.status(400).send({ message: "Choose a rating from 1 to 5" });
-    const id = req.params.id; // Review _id
-    const userEmail = req.user.email; // From verifyToken
-
-    if (!ObjectId.isValid(id))
-      return res.status(400).send({ message: "Invalid Review ID" });
-
-    try {
-      // 🎯 Filter using reviewerEmail to match your DB format
-      const filter = {
-        _id: new ObjectId(id),
-        reviewerEmail: userEmail,
-      };
-
-      const updateDoc = {
-        $set: {
-          comment,
-          rating: parseFloat(rating),
-          updatedAt: new Date(),
-        },
-      };
-
-      // Find and update
-      const result = await reviews.findOneAndUpdate(
-        filter,
-        updateDoc,
-        { returnDocument: "after" } // Returns the updated document
-      );
-
-      // MongoDB Node driver returns the document in result (or result.value depending on version)
-      const updatedReview = result?.value || result;
-
-      if (!updatedReview) {
-        return res
-          .status(404)
-          .send({ message: "Review not found or unauthorized" });
-      }
-
-      // 🎯 Use foodId (from your DB format) to update the meal's average rating
-      await updateMealRating(updatedReview.foodId ?? updatedReview.mealId);
-
-      res.send({
-        message: "Review updated successfully",
-        review: updatedReview,
-      });
-    } catch (error) {
-      console.error("Update Error:", error);
-      res.status(500).send({ message: "Update failed" });
-    }
+  const votes = async (req, res) => {
+    const rows = await getDb().reviews.find({ ...visible, helpfulBy: req.user.uid },
+      { projection: { _id: 1 } }).toArray();
+    res.send(rows.map(r => r._id));
   };
-  // DELETE /api/reviews/:id - Delete a user's review (Requires verifyToken)
-  const deleteReview = async (req, res) => {
-    const { reviews, ObjectId } = getDb();
-    const id = req.params.id; // This is the Review's _id
-    const userEmail = req.user.email;
 
-    try {
-      // 1. Find the review first to get the foodId (needed to update meal rating later)
-      const review = await reviews.findOne({
-        _id: new ObjectId(id),
-        reviewerEmail: userEmail, // 🎯 Use reviewerEmail to match your DB
-      });
-
-      if (!review) {
-        return res
-          .status(404)
-          .send({ message: "Review not found or unauthorized" });
-      }
-
-      // 2. Perform the deletion
-      const result = await reviews.deleteOne({ _id: new ObjectId(id) });
-
-      if (result.deletedCount > 0) {
-        // 3. Recalculate the rating for the meal this review belonged to
-        // In your DB, the meal's ID is stored as 'foodId'
-        await updateMealRating(review.foodId ?? review.mealId);
-      }
-
-      res.send({ message: "Review deleted successfully" });
-    } catch (error) {
-      res.status(500).send({ message: "Delete failed" });
-    }
+  const helpful = async (req, res) => {
+    const { helpful } = req.body;
+    if (typeof helpful !== "boolean") return res.sendStatus(400);
+    const result = await getDb().reviews.updateOne({
+      _id: new ObjectId(req.params.id), ...visible, $nor: author(req.user).$or,
+    }, { [helpful ? "$addToSet" : "$pull"]: { helpfulBy: req.user.uid } });
+    if (!result.matchedCount) return res.status(403).send({ message: "Only other customers' visible reviews can be voted on." });
+    res.send({ success: true });
   };
-  const getLatestReviews = async (req, res) => {
-    const { reviews } = getDb(); // Access the reviews collection
-    try {
-      const result = await reviews
-        .find()
-        .sort({ createdAt: -1 }) // Get newest reviews first
-        .limit(6) // Limit to 6 for the Home page
-        .toArray();
-      res.send(result);
-    } catch (error) {
-      console.error("Error fetching global reviews:", error);
-      res.status(500).send({ message: "Failed to fetch reviews" });
-    }
+
+  const reply = async (req, res) => {
+    const db = getDb();
+    const filter = { _id: new ObjectId(req.params.id), ...visible, replyHidden: { $ne: true } };
+    const row = await db.reviews.findOne(filter, fields);
+    if (!row || !ObjectId.isValid(mealId(row))) return res.sendStatus(404);
+    if (!await db.meals.findOne({ _id: new ObjectId(mealId(row)), "chef.uid": req.user.uid })) return res.sendStatus(403);
+    const text = req.body?.text;
+    const remove = req.method === "DELETE";
+    if (!remove && (typeof text !== "string" || !text.trim() || text.length > 1000)) return res.sendStatus(400);
+    const update = remove ? { $unset: { reply: "" } } :
+      { $set: { reply: { text: text.trim(), at: new Date(), chefUid: req.user.uid } } };
+    const result = await db.reviews.updateOne(filter, update);
+    res.sendStatus(result.matchedCount ? 200 : 409);
   };
-  // --- RETURN OBJECT (List all functions available to the router) ---
-  return {
-    submitReview,
-    getMealReviews,
-    getMyReviews,
-    updateReview,
-    deleteReview,
-    getLatestReviews,
+
+  const moderate = async (req, res) => {
+    const { hidden, target } = req.body;
+    if (typeof hidden !== "boolean" || !["review", "reply"].includes(target)) return res.sendStatus(400);
+    const filter = { _id: new ObjectId(req.params.id) };
+    if (target === "reply") filter.reply = { $exists: true };
+    const row = await getDb().reviews.findOneAndUpdate(filter, {
+      $set: { [target === "reply" ? "replyHidden" : "hidden"]: hidden },
+      $push: { moderation: { target, hidden, at: new Date(), adminUid: req.user.uid } },
+    }, fields);
+    if (!row) return res.sendStatus(404);
+    if (target === "review") await updateMealRating(mealId(row));
+    res.send({ success: true });
   };
+
+  const photo = admin => async (req, res) => {
+    const index = Number(req.params.index);
+    if (![0,1,2].includes(index)) return res.sendStatus(404);
+    const row = await getDb().reviews.findOne({ _id: new ObjectId(req.params.id), ...(admin ? {} : visible) },
+      { projection: { images: 1 } });
+    const image = row?.images?.[index];
+    if (!image) return res.sendStatus(404);
+    res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox" }).type("jpeg").send(Buffer.from(image.buffer));
+  };
+
+  return { list, submitReview, edit, helpful, votes, reply, moderate, photo };
 };

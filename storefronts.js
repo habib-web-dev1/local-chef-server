@@ -1,3 +1,4 @@
+const { present, visible } = require("./review-data");
 const { ObjectId } = require("mongodb");
 
 // Link meals to an active profile by ownership, never by a mutable display name.
@@ -23,7 +24,7 @@ function profile(user, dishes, feedback, detail) {
   for (const dish of dishes) {
     const ratings = feedback.get(String(dish._id)) || [];
     for (const review of ratings) {
-      reviews.push({ _id: review._id, rating: review.rating, comment: text(review.comment),
+      reviews.push({ ...review, _id: review._id, rating: review.rating, comment: text(review.comment),
         reviewerName: name(review.reviewerName) || "Customer", createdAt: review.createdAt,
         mealName: text(dish.foodName) });
     }
@@ -60,10 +61,10 @@ async function storefronts(db, id) {
       cuisine: 1, price: 1, status: 1, stock: 1 } }).sort({ createdAt: -1, _id: 1 }).toArray();
   const ids = dishes.flatMap(d => [d._id, String(d._id)]);
   const feedback = new Map();
-  const reviews = await db.reviews.find({ $or: [{ foodId: { $in: ids } }, { mealId: { $in: ids } }] },
+  const reviews = await db.reviews.find({ ...visible, $or: [{ foodId: { $in: ids } }, { mealId: { $in: ids } }] },
     { projection: { rating: 1, foodId: 1, mealId: 1,
-      ...(id ? { reviewerName: 1, comment: 1, createdAt: 1 } : {}) } }).toArray();
-  for (const row of reviews) {
+      ...(id ? { reviewerName: 1, reviewerEmail: 1, reviewerUid: 1, comment: 1, createdAt: 1, reply: 1, replyHidden: 1, photoCount: 1, helpfulBy: 1 } : {}) } }).toArray();
+  for (const row of id ? await present(db, reviews) : reviews) {
     const rating = Number(row.rating);
     if (!Number.isFinite(rating) || rating < 1 || rating > 5) continue;
     const key = String(row.foodId ?? row.mealId);

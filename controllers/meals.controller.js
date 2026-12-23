@@ -22,7 +22,7 @@ module.exports = (getDb) => {
     const [chefs, dishes, feedback, delivered] = await Promise.all([
       users.countDocuments({ role: "chef", status: "active" }),
       meals.countDocuments({ status: "available", stock: { $ne: 0 } }),
-      reviews.countDocuments({}),
+      reviews.countDocuments({ hidden: { $ne: true } }),
       orders.countDocuments({ status: "delivered" }),
     ]);
     res.send({ chefs, dishes, feedback, delivered });
