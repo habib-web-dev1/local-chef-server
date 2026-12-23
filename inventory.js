@@ -2,7 +2,7 @@ const { notify, orderEvent } = require("./notifications");
 // Reserve inventory and insert the order together. A failed insert rolls back the reservation.
 async function reserve(db, meal, order) {
   return db.client.withSession(session => session.withTransaction(async () => {
-    const filter = { _id: meal._id, price: meal.price, deliveryFee: meal.deliveryFee ?? null,
+    const filter = { _id: meal._id, deliveryZones: meal.deliveryZones ?? null, price: meal.price, deliveryFee: meal.deliveryFee ?? null,
       status: meal.status ?? null };
     if (meal.stock != null) {
       const result = await db.meals.updateOne(

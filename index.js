@@ -47,6 +47,7 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
+      addressBooks: db.collection("addressBooks"),
       notifications: db.collection("notifications"),
       ObjectId: ObjectId, // Expose ObjectId utility
     };
@@ -80,6 +81,7 @@ async function run() {
 
 
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
+    app.use("/addresses", require("./routes/addresses.route")(dependencies));
     app.use("/notifications", require("./routes/notifications.route")(dependencies));
     app.use("/users", userRoutes);
     app.use("/meals", mealRoutes);

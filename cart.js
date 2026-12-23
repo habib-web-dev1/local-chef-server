@@ -1,3 +1,4 @@
+const { shipping, validateDelivery } = require("./delivery");
 const { ObjectId } = require("mongodb");
 const { orderAmounts } = require("./meal-options");
 
@@ -43,12 +44,12 @@ function quote(items, meals) {
 }
 
 async function placeCart(db, user, body) {
-  const { items, shippingAddress, requestId } = body;
+  const { items, requestId } = body;
+  const destination = shipping(body);
   validate(items);
-  if (typeof shippingAddress !== "string" || !shippingAddress.trim() || shippingAddress.length > 600 ||
-    typeof requestId !== "string" || !/^[a-f0-9]{24}$/.test(requestId)) throw new RangeError("Invalid order details.");
+  if (typeof requestId !== "string" || !/^[a-f0-9]{24}$/.test(requestId)) throw new RangeError("Invalid order details.");
   const root = new ObjectId(requestId);
-  const signature = JSON.stringify([items.map(i => [i.mealId, i.quantity, i.price, i.deliveryFee, i.chefUid]), shippingAddress, body.expectedTotal]);
+  const signature = JSON.stringify([items.map(i => [i.mealId, i.quantity, i.price, i.deliveryFee, i.chefUid]), destination.delivery || destination.shippingAddress, body.expectedTotal]);
   const replay = async session => {
     const previous = await db.orders.findOne({ _id: root }, { session });
     if (previous && (previous.userUid !== user.uid || previous.cartRequest !== signature)) {
@@ -62,6 +63,7 @@ async function placeCart(db, user, body) {
       if (previous) return previous;
       const meals = await db.meals.find({ _id: { $in: items.map(i => new ObjectId(i.mealId)) } }, { session }).toArray();
       const { groups, totalPrice } = quote(items, meals);
+      validateDelivery(destination, meals);
       if (totalPrice !== body.expectedTotal || meals.some(m => {
         const i = items.find(i => i.mealId === String(m._id));
         return i.price !== m.price || i.deliveryFee !== (m.deliveryFee ?? 0) || i.chefUid !== m.chef.uid;
@@ -80,7 +82,7 @@ async function placeCart(db, user, body) {
         checkoutId: requestId, checkoutTotal: totalPrice, checkoutCount: groups.length,
         mealName: group.items.map(i => i.mealName).join(", "), mealImage: group.items[0].mealImage,
         userUid: user.uid, userEmail: user.email, userName: user.displayName || user.name,
-        shippingAddress, trackingVersion: 1, status: "pending", payment: { status: "unpaid" },
+        ...destination, trackingVersion: 1, status: "pending", payment: { status: "unpaid" },
         createdAt: now, updatedAt: now, history: [{ status: "pending", at: now }],
       }));
       await db.orders.insertMany(orders, { session });

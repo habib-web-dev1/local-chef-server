@@ -1,3 +1,4 @@
+const { shipping, validateDelivery } = require("../delivery");
 const { checkoutEvent, orderEvent, notify } = require("../notifications");
 const { placeCart } = require("../cart");
 const { orderAmounts } = require("../meal-options");
@@ -26,7 +27,7 @@ module.exports = (getDb) => {
         return res.status(500).send({ message: "Check My Orders before retrying checkout." });
       }
     }
-    const { mealId, quantity, shippingAddress } = req.body;
+    const { mealId, quantity } = req.body;
     if (!Number.isSafeInteger(quantity) || quantity < 1) return res.sendStatus(400);
     const userUid = req.user.uid;
     const userEmail = req.user.email;
@@ -76,6 +77,8 @@ module.exports = (getDb) => {
       if ((meal.status && meal.status !== "available") || (meal.stock != null && meal.stock < quantity)) {
         return res.status(409).send({ message: "This quantity is no longer available." });
       }
+      const destination = shipping(req.body);
+      validateDelivery(destination, [meal]);
       const amounts = orderAmounts(meal, quantity);
       if (req.body.expectedTotal !== undefined && req.body.expectedTotal !== amounts.totalPrice) {
         return res.status(409).send({ message: "Price changed. Review your updated total before ordering." });
@@ -94,7 +97,7 @@ module.exports = (getDb) => {
         chefName: meal.chef.name,
         quantity,
         ...amounts,
-        shippingAddress,
+        ...destination,
         status: "pending",
         payment: { status: "unpaid", transactionId: null },
         createdAt: new Date(),
@@ -118,11 +121,7 @@ module.exports = (getDb) => {
   const getMyOrders = async (req, res) => {
     const db = getDb();
     try {
-      // req.user comes from your verifyToken middleware
-      const email = req.user.email;
-
-      // Filter strictly by the logged-in user's email
-      const query = { userEmail: email };
+      const query = { $or: [{ userUid: req.user.uid }, { userUid: null, userEmail: req.user.email }] };
 
       const orders = await db.orders
         .find(query, { projection: { cartRequest: 0 } })
@@ -146,7 +145,7 @@ module.exports = (getDb) => {
 
       const requests = await ordersCollection
         .find({
-          chefEmail: chefEmail,
+          $or: [{ chefUid: req.user.uid }, { chefUid: null, chefEmail }],
           status: {
             $in: [
               "pending",

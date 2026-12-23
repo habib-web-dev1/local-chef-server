@@ -1,3 +1,4 @@
+const { zones } = require("./delivery");
 function check(ok, message) {
   if (!ok) throw new RangeError(message);
 }
@@ -11,6 +12,7 @@ function amount(value, max, decimals = 0) {
 
 function mealFields(body, current) {
   const fields = {};
+  if ("deliveryZones" in body) fields.deliveryZones = zones(body.deliveryZones);
   for (const key of ["foodName", "category", "description", "portion", "estimatedDeliveryTime", "cuisine"]) {
     if (!(key in body)) continue;
     const value = body[key];
