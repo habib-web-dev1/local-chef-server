@@ -13,7 +13,7 @@ require("dotenv").config();
 const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
-app.use(express.json());
+
 app.use(
   cors({
     origin: [
@@ -51,6 +51,8 @@ async function run() {
     };
 
     const getDb = () => collections;
+    app.post("/payment/webhook", express.raw({ type: "application/json" }), require("./webhook")(getDb));
+    app.use(express.json());
     const firebase = initializeApp({
       projectId: process.env.FIREBASE_PROJECT_ID || "local-chef-7aff6",
     });

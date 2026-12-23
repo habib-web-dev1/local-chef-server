@@ -1,3 +1,4 @@
+const { settle } = require("../fulfillment");
 // local-chef-server/controllers/payment.controller.js
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 
@@ -72,7 +73,10 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
           "payment.checkoutSessionId": { $in: [previous || null, session.id] } },
         { $set: { "payment.checkoutSessionId": session.id } }
       );
-      if (!saved.matchedCount) return res.sendStatus(409);
+      if (!saved.matchedCount) {
+        await sessions.expire(session.id);
+        return res.sendStatus(409);
+      }
       res.send({ url: session.url });
     } catch (error) {
       console.error("Stripe Session Error:", error.message);
@@ -90,30 +94,8 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
 
     try {
       const session = await sessions.retrieve(transactionId);
-      if (session.payment_status !== "paid" || session.metadata?.orderId !== orderId ||
-          session.metadata?.userUid !== req.user.uid || session.currency !== "usd" ||
-          session.amount_total !== Math.round(order.totalPrice * 100)) {
-        return res.sendStatus(403);
-      }
-      if (order.payment?.status === "paid" && order.payment.transactionId === transactionId) {
-        return res.send({ success: true });
-      }
-      const result = await getDb().orders.updateOne(
-        { _id: order._id, userUid: req.user.uid, status: { $ne: "cancelled" },
-          "payment.status": "unpaid" },
-        { $set: { "payment.status": "paid", "payment.transactionId": transactionId,
-          paidAt: new Date() } }
-      );
-
-      if (result.matchedCount > 0) {
-        res.send({ message: "Order updated successfully", success: true });
-      } else {
-        const latest = await ownedOrder(orderId, req.user);
-        if (latest?.payment?.transactionId === transactionId && latest.payment.status === "paid") {
-          return res.send({ success: true });
-        }
-        res.sendStatus(409);
-      }
+      if (!await settle(getDb(), order, session)) return res.sendStatus(403);
+      return res.send({ success: true });
     } catch (error) {
       console.error("Payment verification failed", error.name);
       res.status(500).send({ message: "Failed to update order status" });

@@ -1,5 +1,6 @@
 const { orderAmounts } = require("../meal-options");
-const { reserve, cancel } = require("../inventory");
+const { nextStage, change, cancelPending, refundOrder } = require("../fulfillment");
+const { reserve } = require("../inventory");
 // local-chef-server/controllers/orders.controller.js (CORRECTED STRUCTURE)
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 module.exports = (getDb) => {
@@ -69,6 +70,7 @@ module.exports = (getDb) => {
       }
 
       const newOrder = {
+        trackingVersion: 1, history: [{ status: "pending", at: new Date() }],
         userUid: userUid, // 🎯 ADD THIS: Crucial for the getMyOrders query
         userName: user.displayName || user.name,
         userEmail: user.email,
@@ -137,6 +139,7 @@ module.exports = (getDb) => {
               "pending",
               "accepted",
               "processing",
+              "out_for_delivery",
               "delivered",
               "cancelled",
             ],
@@ -151,159 +154,42 @@ module.exports = (getDb) => {
     }
   };
 
-  const cancelOrder = async (req, res) => {
-    const db = getDb();
-    const ordersCollection = db.orders;
-    const { ObjectId } = db;
-    const orderId = req.params.id;
-    const userUid = req.user.uid; // From verifyToken
-
-    try {
-      const query = {
-        _id: new ObjectId(orderId),
-        userUid: userUid,
-        status: "pending",
-        "payment.status": { $ne: "paid" },
-      };
-
-      const updateDoc = {
-        $set: { status: "cancelled", updatedAt: new Date() },
-      };
-
-      const result = await cancel(db, query, updateDoc);
-
-      if (result.modifiedCount > 0) {
-        res.send({ success: true, message: "Order cancelled successfully" });
-      } else {
-        res.status(400).send({
-          message: "Order cannot be cancelled (maybe it is already processing)",
-        });
+  function transition(chef) {
+    return async (req, res) => {
+      const db = getDb();
+      if (!db.ObjectId.isValid(req.params.id)) return res.sendStatus(400);
+      const status = chef ? req.body?.status : "cancelled";
+      try {
+        const order = await db.orders.findOne({ _id: new db.ObjectId(req.params.id) });
+        if (!order) return res.sendStatus(404);
+        const owner = chef
+          ? (order.chefUid ? order.chefUid === req.user.uid : order.chefEmail === req.user.email)
+          : order.userUid === req.user.uid && order.userEmail === req.user.email;
+        if (!owner) return res.sendStatus(403);
+        let changed = false;
+        if (status === "cancelled" && order.status === "pending") {
+          changed = await cancelPending(db, stripe, order, chef ? "Declined by chef" : "Cancelled by customer");
+        } else if (status === "cancelled" && order.status === "cancelled" &&
+            order.payment?.status === "refund_pending") {
+          await refundOrder(db, stripe, order);
+          changed = true;
+        } else if (chef && status && nextStage[order.status] === status && order.payment?.status === "paid") {
+          const result = await db.orders.updateOne({
+            _id: order._id, status: order.status, "payment.status": "paid",
+          }, change(status, { status }));
+          changed = result.modifiedCount > 0;
+        }
+        if (!changed) return res.status(409).send({ message: "Check payment and refresh the order before trying again." });
+        return res.send({ success: true, status });
+      } catch (error) {
+        console.error("Order transition failed", error.name);
+        return res.status(503).send({ message: "Refresh the order and check its refund status before retrying." });
       }
-    } catch (error) {
-      res.status(500).send({ message: "Internal server error" });
-    }
-  };
-  // PATCH /api/orders/:id/status - Update order status (Requires verifyChef)
-  const updateOrderStatus = async (req, res) => {
-    const db = getDb();
-    const ordersCollection = db.orders;
-    const { ObjectId } = db;
-    const { status } = req.body;
-    const orderId = req.params.id;
+    };
+  }
+  const cancelOrder = transition(false);
+  const updateOrderStatus = transition(true);
 
-    try {
-      // 1. Find the order to verify ownership
-      const query = { _id: new ObjectId(orderId) };
-      const order = await ordersCollection.findOne(query);
-
-      if (!order) {
-        return res.status(404).send({ message: "Order not found" });
-      }
-
-      // 2. Security: Ensure the logged-in chef owns this order
-      // Check against both UID and Email for maximum compatibility
-      if (
-        order.chefUid !== req.user.uid &&
-        order.chefEmail !== req.user.email
-      ) {
-        return res
-          .status(403)
-          .send({ message: "Forbidden: This is not your order request" });
-      }
-
-      const allowed = order.status === "pending"
-        ? ["accepted", "cancelled"]
-        : ["accepted", "processing"].includes(order.status) ? ["delivered"] : [];
-      if (!allowed.includes(status)) {
-        return res.status(409).send({ message: "This order is no longer eligible for that action." });
-      }
-      query.status = order.status;
-      if (status === "cancelled") query["payment.status"] = { $ne: "paid" };
-
-      const updateDoc = {
-        $set: {
-          status: status,
-          updatedAt: new Date(),
-        },
-      };
-
-      const result = status === "cancelled" ? await cancel(db, query, updateDoc)
-        : await ordersCollection.updateOne(query, updateDoc);
-
-      if (result.modifiedCount > 0) {
-        res.send({
-          success: true,
-          message: `Order marked as ${status}`,
-          status,
-        });
-      } else {
-        res.status(409).send({ message: "Order changed or already paid. Refresh and try again." });
-      }
-    } catch (error) {
-      res.status(500).send({ message: "Failed to update order status" });
-    }
-  };
-  // const createPaymentIntent = async (req, res) => {
-  //   const { price } = req.body;
-  //   const amount = Math.round(price * 100); // Stripe works in cents
-
-  //   try {
-  //     const paymentIntent = await stripe.paymentIntents.create({
-  //       amount: amount,
-  //       currency: "usd",
-  //       payment_method_types: ["card"],
-  //     });
-
-  //     res.send({
-  //       clientSecret: paymentIntent.client_secret,
-  //     });
-  //   } catch (error) {
-  //     res.status(500).send({ message: error.message });
-  //   }
-  // };
-  // const updatePaymentSuccess = async (req, res) => {
-  //   const { transactionId } = req.body;
-  //   const result = await db.orders.updateOne(
-  //     { _id: new ObjectId(req.params.id) },
-  //     {
-  //       $set: {
-  //         "payment.status": "paid",
-  //         "payment.transactionId": transactionId,
-  //       },
-  //     }
-  //   );
-  //   res.send(result);
-  // };
-  // const createCheckoutSession = async (req, res) => {
-  //   const { orderId, mealName, mealImage, price } = req.body;
-
-  //   try {
-  //     const session = await stripe.checkout.sessions.create({
-  //       payment_method_types: ["card"],
-  //       line_items: [
-  //         {
-  //           price_data: {
-  //             currency: "usd",
-  //             product_data: {
-  //               name: mealName,
-  //               images: [mealImage],
-  //             },
-  //             unit_amount: Math.round(price * 100), // Stripe expects cents
-  //           },
-  //           quantity: 1,
-  //         },
-  //       ],
-  //       mode: "payment",
-  //       // These URLs tell Stripe where to send the user back after they pay
-  //       success_url: `${process.env.CLIENT_URL}/dashboard/payment-success?session_id={CHECKOUT_SESSION_ID}&orderId=${orderId}`,
-  //       cancel_url: `${process.env.CLIENT_URL}/dashboard/my-orders`,
-  //     });
-
-  //     res.send({ url: session.url });
-  //   } catch (error) {
-  //     res.status(500).send({ message: error.message });
-  //   }
-  // };
   return {
     placeOrder,
     getMyOrders,

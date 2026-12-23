@@ -7,7 +7,7 @@ const controller = require("./controllers/payment.controller");
 test("checkout requires ownership and a matching paid Stripe session", async () => {
   const id = new ObjectId();
   const user = { uid: "customer", email: "customer@example.invalid" };
-  const order = { _id: id, totalPrice: 40, payment: { status: "unpaid" } };
+  const order = { _id: id, userUid: user.uid, totalPrice: 40, payment: { status: "unpaid" } };
   const body = { order: { _id: String(id), totalPrice: 1 }, orderId: String(id), transactionId: "cs_test_fixture" };
   let writes = 0;
   const orders = {
@@ -20,7 +20,7 @@ test("checkout requires ownership and a matching paid Stripe session", async () 
       return { matchedCount: 1 };
     },
   };
-  const session = { metadata: { orderId: String(id), userUid: user.uid },
+  const session = { id: body.transactionId, metadata: { orderId: String(id), userUid: user.uid },
     currency: "usd", amount_total: 4000, payment_status: "unpaid", created: 1 };
   const sessions = {
     create: async (options, config) => {

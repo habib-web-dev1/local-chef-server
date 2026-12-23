@@ -25,7 +25,7 @@ test("published meals use the approved chef profile", async () => {
 
 test("chef updates require a valid transition and guard against concurrent changes", async () => {
   let filter;
-  const order = { chefUid: chef.uid, status: "pending" };
+  const order = { _id: new ObjectId(), chefUid: chef.uid, payment: { status: "unpaid" }, status: "pending" };
   const orders = {
     findOne: async () => order,
     findOneAndUpdate: async query => { filter = query; return order; },
@@ -39,7 +39,7 @@ test("chef updates require a valid transition and guard against concurrent chang
   req.body.status = "cancelled";
   await api.updateOrderStatus(req, res);
   assert.equal(filter.status, "pending");
-  assert.deepEqual(filter["payment.status"], { $ne: "paid" });
+  assert.equal(filter["payment.status"], "unpaid");
 });
 
 test("approval does not close a request when the applicant is missing", async () => {
