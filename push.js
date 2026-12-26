@@ -1,4 +1,3 @@
-const webpush = require("web-push");
 const { createHash } = require("node:crypto");
 const { Router } = require("express");
 
@@ -22,13 +21,15 @@ function validSubscription(sub) {
 }
 const keyFor = endpoint => createHash("sha256").update(endpoint).digest("hex");
 
-async function deliver(db, uid, audience, category, path, id, send = webpush.sendNotification) {
+async function deliver(db, uid, audience, category, path, id, send) {
   const vapidDetails = keys();
   if (!vapidDetails || !db.pushDevices) return;
   const owner = await db.users.findOne({ uid, status: "active", ...(audience === "personal" ? {} : { role: audience }) },
     { projection: { _id: 1 } });
   if (!owner) return;
   const devices = await db.pushDevices.find({ uid }).sort({ updatedAt: -1 }).limit(10).toArray();
+  if (!devices.length) return;
+  send ||= (await import("web-push")).sendNotification;
   await Promise.all(devices.map(async device => {
     try {
       await send(device.subscription, JSON.stringify({ category, path, id }), { TTL: 1800, timeout: 4000, vapidDetails });
