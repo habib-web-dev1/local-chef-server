@@ -20,7 +20,7 @@ async function renderReceipt(parts, output) {
   text("LOCALCHEF BAZAAR", 13, "#b3380b");
   text("Payment receipt", 26);
   pdf.moveDown(0.4);
-  text("Checkout   " + (order.checkoutId || order._id));
+  text(order.payment.method === "cod" ? "Cash on delivery" : "Stripe checkout   " + (order.checkoutId || order._id));
   text("Customer   " + order.userEmail);
   if (order.paidAt) text("Paid   " + new Date(order.paidAt).toUTCString());
   pdf.moveDown();
@@ -59,9 +59,10 @@ function receipt(getDb) {
     const owner = { userUid: req.user.uid, userEmail: req.user.email };
     const order = await orders.findOne({ ...owner, _id: new ObjectId(req.params.id) });
     if (!order) return res.sendStatus(404);
-    const parts = order.checkoutId ? await orders.find({ ...owner, checkoutId: order.checkoutId })
+    const cash = order.payment?.method === "cod";
+    const parts = !cash && order.checkoutId ? await orders.find({ ...owner, checkoutId: order.checkoutId })
       .sort({ _id: 1 }).toArray() : [order];
-    if (parts.length !== (order.checkoutCount || 1) ||
+    if (parts.length !== (cash ? 1 : order.checkoutCount || 1) ||
       parts.some(row => !printable.has(row.payment?.status))) return res.sendStatus(409);
     res.set("Cache-Control", "private, no-store");
     res.attachment("LocalChef-" + order._id + ".pdf");

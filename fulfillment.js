@@ -69,6 +69,7 @@ async function cancelPending(db, stripe, order, reason) {
   const filter = { _id: order._id, status: "pending", "payment.status": pay.status ?? null,
     "payment.checkoutSessionId": pay.checkoutSessionId ?? null };
   const fields = { status: "cancelled", cancellationReason: reason };
+  if (pay.status === "cash_due") fields["payment.status"] = "void";
   if (pay.status === "paid") {
     const session = await stripe.checkout.sessions.retrieve(pay.transactionId);
     if (!matches(order, session) || !session.payment_intent) return false;

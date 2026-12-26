@@ -47,6 +47,7 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
+      finance: db.collection("finance"),
       carts: db.collection("carts"),
       addressBooks: db.collection("addressBooks"),
       notifications: db.collection("notifications"),
@@ -82,6 +83,7 @@ async function run() {
 
 
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
+    app.use("/finance", require("./routes/finance.route")(dependencies));
     app.use("/cart", require("./routes/cart.route")(dependencies));
     app.use("/addresses", require("./routes/addresses.route")(dependencies));
     app.use("/notifications", require("./routes/notifications.route")(dependencies));

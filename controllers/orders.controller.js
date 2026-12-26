@@ -17,6 +17,7 @@ module.exports = (getDb) => {
       ObjectId,
     } = db;
 
+    if (req.body?.paymentMethod && !req.body.items) return res.sendStatus(400);
     if (req.body?.items !== undefined) {
       try {
         const order = await placeCart(db, req.dbUser, req.body);
@@ -100,7 +101,8 @@ module.exports = (getDb) => {
         ...amounts,
         ...destination,
         status: "pending",
-        payment: { status: "unpaid", transactionId: null },
+        commissionBps: (await db.finance?.findOne({ _id: "rate" }))?.bps ?? 0,
+        payment: { method: "stripe", status: "unpaid", transactionId: null },
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -187,10 +189,16 @@ module.exports = (getDb) => {
             order.payment?.status === "refund_pending") {
           await refundOrder(db, stripe, order);
           changed = true;
-        } else if (chef && status && nextStage[order.status] === status && order.payment?.status === "paid") {
+        } else if (chef && status && nextStage[order.status] === status && ["paid", "cash_due"].includes(order.payment?.status)) {
+          const collecting = order.payment.status === "cash_due" && status === "delivered";
+          if (collecting && (req.body.cashCollected !== true || req.body.amount !== order.totalPrice)) {
+            return res.status(409).send({ message: "Confirm the exact cash amount collected before delivery." });
+          }
           const result = await db.orders.updateOne({
-            _id: order._id, status: order.status, "payment.status": "paid",
-          }, change(status, { status }));
+            _id: order._id, status: order.status, "payment.status": order.payment.status,
+          }, change(status, collecting ? {
+            status, "payment.status": "paid", paidAt: new Date(), "payment.collectedBy": req.user.uid,
+          } : { status }));
           changed = result.modifiedCount > 0;
           if (changed) await notify(db, () => orderEvent(db, order, status));
         }

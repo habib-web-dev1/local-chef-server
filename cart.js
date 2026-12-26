@@ -44,12 +44,14 @@ function quote(items, meals) {
 }
 
 async function placeCart(db, user, body) {
-  const { items, requestId } = body;
+  const { items, requestId, paymentMethod = "stripe" } = body;
+  if (!["cod", "stripe"].includes(paymentMethod)) throw new RangeError("Unknown payment method.");
+  const cash = paymentMethod === "cod";
   const destination = shipping(body);
   validate(items);
   if (typeof requestId !== "string" || !/^[a-f0-9]{24}$/.test(requestId)) throw new RangeError("Invalid order details.");
   const root = new ObjectId(requestId);
-  const signature = JSON.stringify([items.map(i => [i.mealId, i.quantity, i.price, i.deliveryFee, i.chefUid]), destination.delivery || destination.shippingAddress, body.expectedTotal]);
+  const signature = JSON.stringify([items.map(i => [i.mealId, i.quantity, i.price, i.deliveryFee, i.chefUid]), destination.delivery || destination.shippingAddress, body.expectedTotal]) + (cash ? ":cod" : "");
   const replay = async session => {
     const previous = await db.orders.findOne({ _id: root }, { session });
     if (previous && (previous.userUid !== user.uid || previous.cartRequest !== signature)) {
@@ -70,6 +72,7 @@ async function placeCart(db, user, body) {
       const meals = await db.meals.find({ _id: { $in: items.map(i => new ObjectId(i.mealId)) } }, { session }).toArray();
       const { groups, totalPrice } = quote(items, meals);
       validateDelivery(destination, meals);
+      if (cash && groups.some(g => g.chefUid === user.uid)) throw new RangeError("You cannot collect cash for your own purchase.");
       if (totalPrice !== body.expectedTotal || meals.some(m => {
         const i = items.find(i => i.mealId === String(m._id));
         return i.price !== m.price || i.deliveryFee !== (m.deliveryFee ?? 0) || i.chefUid !== m.chef.uid;
@@ -82,14 +85,15 @@ async function placeCart(db, user, body) {
         if (!result.modifiedCount) throw new RangeError("Insufficient stock.");
       }
       const now = new Date();
+      const commissionBps = (await db.finance?.findOne({ _id: "rate" }, { session }))?.bps ?? 0;
       const orders = groups.map((group, index) => ({
         ...group, _id: index ? new ObjectId() : root,
         ...(index ? {} : { cartRequest: signature }),
-        holdUntil: new Date(now.getTime() + 15 * 60000),
+        commissionBps, ...(cash ? {} : { holdUntil: new Date(now.getTime() + 15 * 60000) }),
         checkoutId: requestId, checkoutTotal: totalPrice, checkoutCount: groups.length,
         mealName: group.items.map(i => i.mealName).join(", "), mealImage: group.items[0].mealImage,
         userUid: user.uid, userEmail: user.email, userName: user.displayName || user.name,
-        ...destination, trackingVersion: 1, status: "pending", payment: { status: "unpaid" },
+        ...destination, trackingVersion: 1, status: "pending", payment: { method: paymentMethod, status: cash ? "cash_due" : "unpaid" },
         createdAt: now, updatedAt: now, history: [{ status: "pending", at: now }],
       }));
       await db.orders.insertMany(orders, { session });

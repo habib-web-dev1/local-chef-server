@@ -12,6 +12,9 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
   }
 
   const createCheckoutSession = async (req, res) => {
+    if (sessions === stripe.checkout.sessions && !process.env.STRIPE_SECRET_KEY.startsWith("sk_test_")) {
+      return res.status(503).send({ message: "Only Stripe test payments are enabled." });
+    }
     let order = await ownedOrder(req.body?.orderId ?? req.body?.order?._id, req.user);
     if (order?.checkoutId) order = await ownedOrder(order.checkoutId, req.user);
     if (!order) return res.sendStatus(404);

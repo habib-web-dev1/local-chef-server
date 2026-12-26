@@ -49,9 +49,10 @@ async function orderEvent(db, order, stage, reason) {
   const payment = ["paid", "refund_pending", "refunded", "refund_failed"].includes(stage);
   await send(db, order.userUid, key, payment ? "payments" : "orders", titles[stage],
     reason ? reason + " · " + label : label, "my-orders?focus=" + id);
-  if (stage === "paid" || stage === "cancelled") {
+  const cashOrder = stage === "pending" && order.payment?.method === "cod";
+  if (cashOrder || stage === "paid" || stage === "cancelled") {
     const chefUid = order.chefUid || (order.chefEmail && (await db.users.findOne({ email: order.chefEmail }))?.uid);
-    await send(db, chefUid, key, "orders", stage === "paid" ? "New paid order" : "Order cancelled",
+    await send(db, chefUid, key, "orders", cashOrder ? "New cash on delivery order" : stage === "paid" ? "New paid order" : "Order cancelled",
       label, "order-requests?focus=" + id, "chef");
   }
   if (stage === "refund_failed") {
