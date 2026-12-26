@@ -1,6 +1,6 @@
 const { createHash } = require("node:crypto");
 const optional = ["reviews", "stock"];
-const categories = ["orders", "payments", "reviews", "stock", "account"];
+const categories = ["orders", "payments", "reviews", "stock", "account", "messages", "support"];
 const defaults = { reviews: true, stock: true };
 
 function scope(user) {
@@ -15,10 +15,13 @@ async function send(db, uid, key, category, title, message, path, audience = "pe
     if (account?.notificationPreferences?.[category] === false) return;
   }
   const _id = createHash("sha256").update(JSON.stringify([uid, audience, key])).digest("hex");
-  await db.notifications.updateOne({ _id }, { $setOnInsert: {
+  const result = await db.notifications.updateOne({ _id }, { $setOnInsert: {
     uid, audience, category, title, message: String(message).slice(0, 220),
     path: "/dashboard/" + path, createdAt: new Date(), read: false, dismissed: false,
   } }, { upsert: true });
+  if (result?.upsertedCount && db.pushDevices) {
+    await require("./push").deliver(db, uid, audience, category, "/dashboard/" + path, _id);
+  }
 }
 
 async function admins(db, ...event) {

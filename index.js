@@ -47,6 +47,9 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
+      threads: db.collection("threads"),
+      messages: db.collection("messages"),
+      pushDevices: db.collection("pushDevices"),
       coupons: db.collection("coupons"),
       rewardAccounts: db.collection("rewardAccounts"),
       finance: db.collection("finance"),
@@ -85,6 +88,17 @@ async function run() {
 
 
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
+    app.use("/inbox", require("./routes/inbox.route")(dependencies));
+    app.use("/push", require("./push").routes(dependencies));
+    app.get("/live", dependencies.verifyToken, require("./live")(getDb));
+    collections.messages.createIndex({ author: 1, at: -1 })
+      .catch(error => console.error("Message activity index unavailable", error.code));
+    collections.threads.createIndex({ owner: 1, updatedAt: -1 })
+      .catch(error => console.error("Inbox index unavailable", error.code));
+    collections.threads.createIndex({ chef: 1, updatedAt: -1 }, { sparse: true })
+      .catch(error => console.error("Kitchen inbox index unavailable", error.code));
+    collections.messages.createIndex({ thread: 1, seq: 1 }, { unique: true })
+      .catch(error => console.error("Conversation index unavailable", error.code));
     app.use("/rewards", require("./routes/rewards.route")(dependencies));
     app.use("/finance", require("./routes/finance.route")(dependencies));
     app.use("/cart", require("./routes/cart.route")(dependencies));
