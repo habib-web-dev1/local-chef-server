@@ -1,13 +1,8 @@
 const { withStore } = require("../storefronts");
 const { withRatings } = require("../meal-ratings");
 
-// Keep the public feed limited to the fields used by the homepage.
-const card = {
-  storeId: 1, storeName: 1, deliveryFee: 1, stock: 1, listPrice: 1, discountPercent: 1, photos: 1,
-  cuisine: 1, dietaryPreferences: 1, allergens: 1,
-  foodName: 1, foodImage: 1, description: 1, category: 1, price: 1, portion: 1,
-  status: 1, estimatedDeliveryTime: 1, createdAt: 1, "chef.name": 1, chefName: 1,
-};
+const card = require("./public-card");
+const { trending: getTrends } = require("./picks");
 const newestFirst = { createdAt: -1, _id: -1 };
 
 function discoveryPipelines() {
@@ -50,9 +45,10 @@ function discoveryPipelines() {
 module.exports = getDb => async (_req, res) => {
   const { meals, orders } = getDb();
   const pipelines = discoveryPipelines();
-  const [[feed], popular] = await Promise.all([
+  const [[feed], popular, trending] = await Promise.all([
     meals.aggregate(pipelines.menu).toArray(),
     orders.aggregate(pipelines.popular).toArray(),
+    getTrends(getDb()),
   ]);
-  res.send({ categories: feed?.categories ?? [], newest: feed?.newest ?? [], popular });
+  res.send({ categories: feed?.categories ?? [], newest: feed?.newest ?? [], popular, trending });
 };

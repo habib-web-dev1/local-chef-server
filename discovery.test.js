@@ -4,12 +4,13 @@ const discovery = require("./controllers/discovery");
 
 test("discovery uses qualified orders and available dishes without disclosing order data", async () => {
   let menu, ranked;
-  const db = {
+  const empty = { aggregate: () => ({ toArray: async () => [] }) };
+  const db = { reviews: empty, favorites: empty,
     meals: { aggregate(pipeline) { menu = pipeline; return { toArray: async () => [] }; } },
-    orders: { aggregate(pipeline) { ranked = pipeline; return { toArray: async () => [] }; } },
+    orders: { aggregate(pipeline) { if (!pipeline[0].$match.createdAt) ranked = pipeline; return { toArray: async () => [] }; } },
   };
   await discovery(() => db)({}, { send(value) {
-    assert.deepEqual(value, { categories: [], newest: [], popular: [] });
+    assert.deepEqual(value, { categories: [], newest: [], popular: [], trending: [] });
   } });
   assert.equal(menu[0].$match.status, "available");
   assert.deepEqual(menu[1].$sort, { createdAt: -1, _id: -1 });
