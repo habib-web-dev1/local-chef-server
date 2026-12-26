@@ -72,14 +72,15 @@ module.exports = (getDb) => {
   const getAllMeals = async (req, res) => {
     const { meals: collection } = getDb();
     const { page = 1, limit = 10, search = "", sort, order, category,
-      chef, minPrice, maxPrice, minRating, maxMinutes, available, facets } = req.query;
+      chef, cuisine, diet, exclude, deals, minPrice, maxPrice, minRating, maxMinutes, available, facets } = req.query;
     const limitInt = Number(limit);
     const pageInt = Number(page);
     const categoriesRequested = Array.isArray(category) ? category : [category];
     const invalid = categoriesRequested.length > 30 ||
       (available !== undefined && available !== "1") ||
-      [search, chef, ...categoriesRequested].some(
-      value => value !== undefined && typeof value !== "string"
+      (deals !== undefined && deals !== "1") ||
+      [search, chef, cuisine, diet, exclude, ...categoriesRequested].some(
+      value => value !== undefined && (typeof value !== "string" || value.length > 120)
     ) || [minPrice, maxPrice, minRating, maxMinutes].some(
       value => value !== undefined && (typeof value !== "string" ||
         !value.trim() || !Number.isFinite(Number(value)) || Number(value) < 0)
@@ -91,10 +92,17 @@ module.exports = (getDb) => {
     }
 
     const query = {};
-    if (search.trim()) {
-      const literal = search.trim().replace(/[.*+?^$()|[\]\\]/g, "\\$&");
-      query.foodName = { $regex: literal, $options: "i" };
-    }
+    const literal = term => term.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+    const fields = ["foodName", "category", "cuisine", "ingredients", "dietaryPreferences", "chef.name", "chefName", "description"];
+    const words = [...new Set(search.trim().split(/\s+/).filter(Boolean))];
+    if (words.length > 12) return res.status(400).send({ message: "Use up to 12 search terms." });
+    if (words.length) query.$and = words.map(term => ({
+      $or: fields.map(key => ({ [key]: { $regex: literal(term), $options: "i" } })),
+    }));
+    if (exclude?.trim()) query.ingredients = { $type: "array", $ne: [], $not: { $regex: literal(exclude.trim()), $options: "i" } };
+    if (cuisine) query.cuisine = cuisine;
+    if (diet) query.dietaryPreferences = diet;
+    if (deals) query.discountPercent = { $gt: 0 };
     if (category) query.category = Array.isArray(category) ? { $in: category } : category;
     if (available) Object.assign(query, { status: "available", stock: { $ne: 0 } });
     if (maxMinutes !== undefined) {
@@ -121,7 +129,7 @@ module.exports = (getDb) => {
     const field = ["price", "rating", "foodName"].includes(sort) ? sort : "createdAt";
     const direction = order === "asc" ? 1 : -1;
     try {
-      const [results, categories, names, legacy, bounds] = await Promise.all([
+      const [results, categories, names, legacy, cuisines, diets, bounds] = await Promise.all([
         collection.aggregate([
           { $match: query },
           ...withRatings,
@@ -132,7 +140,7 @@ module.exports = (getDb) => {
             totals: [{ $count: "count" }],
           } },
         ]).toArray(),
-        ...(facets === "1" ? [...["category", "chef.name", "chefName"].map(
+        ...(facets === "1" ? [...["category", "chef.name", "chefName", "cuisine", "dietaryPreferences"].map(
           key => collection.aggregate([{ $group: { _id: "$" + key } }])
             .toArray().then(rows => rows.map(row => row._id))
         ), collection.aggregate([
@@ -150,7 +158,8 @@ module.exports = (getDb) => {
         totalPages: Math.ceil(totalItems / limitInt),
         currentPage: pageInt,
         ...(bounds?.length && { priceRange: { min: bounds[0].min, max: bounds[0].max } }),
-        ...(categories && { categories: options(categories), chefs: options([...names, ...legacy]) }),
+        ...(categories && { categories: options(categories), chefs: options([...names, ...legacy]),
+          cuisines: options(cuisines), diets: options(diets.flat()) }),
       });
     } catch (error) {
       console.error("Error fetching all meals:", error);

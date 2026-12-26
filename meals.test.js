@@ -20,7 +20,7 @@ test("meal search combines literal text, filters, stable paging and distinct opt
         [this.order, this.offset, this.size] = facet.meals.map(stage => Object.values(stage)[0]);
         return { toArray: async () => [{ meals: [], totals: [{ count: 13 }] }] };
       }
-      const values = $group._id === "$category" ? ["Rice"] : ["Ali", null];
+      const values = $group._id === "$category" ? ["Rice"] : $group._id.startsWith("$chef") ? ["Ali", null] : [];
       return { toArray: async () => values.map(_id => ({ _id })) };
     },
   };
@@ -32,7 +32,8 @@ test("meal search combines literal text, filters, stable paging and distinct opt
     sort: "price", order: "asc", facets: "1",
   } }, { send(body) { result = body; } });
   assert.deepEqual(meals.query, {
-    foodName: { $regex: "Pie\\.", $options: "i" },
+    $and: [{ $or: ["foodName", "category", "cuisine", "ingredients", "dietaryPreferences", "chef.name", "chefName", "description"]
+      .map(key => ({ [key]: { $regex: "Pie\\.", $options: "i" } })) }],
     category: "Rice", $or: [{ "chef.name": "Ali" }, { chefName: "Ali" }],
     price: { $gte: 0, $lte: 20 },
   });
@@ -40,7 +41,7 @@ test("meal search combines literal text, filters, stable paging and distinct opt
   assert.equal(meals.offset, 8);
   assert.equal(meals.size, 8);
   assert.deepEqual(result, { meals: [], currentPage: 2, totalPages: 2,
-    totalItems: 13, priceRange: { min: 8, max: 40 }, categories: ["Rice"], chefs: ["Ali"] });
+    totalItems: 13, priceRange: { min: 8, max: 40 }, categories: ["Rice"], chefs: ["Ali"], cuisines: [], diets: [] });
 });
 
 test("invalid filters are rejected before querying meals", async () => {
