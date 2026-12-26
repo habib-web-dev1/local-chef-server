@@ -47,6 +47,8 @@ async function run() {
       reviews: db.collection("reviews"),
       favorites: db.collection("favorites"),
       requests: db.collection("requests"),
+      coupons: db.collection("coupons"),
+      rewardAccounts: db.collection("rewardAccounts"),
       finance: db.collection("finance"),
       carts: db.collection("carts"),
       addressBooks: db.collection("addressBooks"),
@@ -83,11 +85,16 @@ async function run() {
 
 
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
+    app.use("/rewards", require("./routes/rewards.route")(dependencies));
     app.use("/finance", require("./routes/finance.route")(dependencies));
     app.use("/cart", require("./routes/cart.route")(dependencies));
     app.use("/addresses", require("./routes/addresses.route")(dependencies));
     app.use("/notifications", require("./routes/notifications.route")(dependencies));
     app.use("/users", userRoutes);
+    collections.rewardAccounts.createIndex({ code: 1 }, { unique: true })
+      .catch(error => console.error("Referral index unavailable", error.code));
+    collections.orders.createIndex({ "rewards.referral": 1 }, { sparse: true })
+      .catch(error => console.error("Rewards index unavailable", error.code));
     collections.orders.createIndex({ holdUntil: 1 }, { sparse: true })
       .catch(error => console.error("Hold index unavailable", error.code));
     app.use(["/meals", "/orders"], require("./recovery").onActivity(collections,

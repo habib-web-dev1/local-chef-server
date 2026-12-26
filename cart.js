@@ -1,3 +1,4 @@
+const { normalize, price, account } = require("./rewards");
 const { shipping, validateDelivery } = require("./delivery");
 const { ObjectId } = require("mongodb");
 const { orderAmounts } = require("./meal-options");
@@ -51,7 +52,8 @@ async function placeCart(db, user, body) {
   validate(items);
   if (typeof requestId !== "string" || !/^[a-f0-9]{24}$/.test(requestId)) throw new RangeError("Invalid order details.");
   const root = new ObjectId(requestId);
-  const signature = JSON.stringify([items.map(i => [i.mealId, i.quantity, i.price, i.deliveryFee, i.chefUid]), destination.delivery || destination.shippingAddress, body.expectedTotal]) + (cash ? ":cod" : "");
+  const rewards = normalize(body.rewards);
+  const signature = JSON.stringify([items.map(i => [i.mealId, i.quantity, i.price, i.deliveryFee, i.chefUid]), destination.delivery || destination.shippingAddress, body.expectedTotal]) + (cash ? ":cod" : "") + (body.rewards ? JSON.stringify(rewards) : "");
   const replay = async session => {
     const previous = await db.orders.findOne({ _id: root }, { session });
     if (previous && (previous.userUid !== user.uid || previous.cartRequest !== signature)) {
@@ -70,9 +72,19 @@ async function placeCart(db, user, body) {
         if (!result.matchedCount) throw new RangeError("Your cart changed. Refresh and check the updated items.");
       }
       const meals = await db.meals.find({ _id: { $in: items.map(i => new ObjectId(i.mealId)) } }, { session }).toArray();
-      const { groups, totalPrice } = quote(items, meals);
+      let { groups, totalPrice } = quote(items, meals);
       validateDelivery(destination, meals);
       if (cash && groups.some(g => g.chefUid === user.uid)) throw new RangeError("You cannot collect cash for your own purchase.");
+      if (body.rewards) {
+        const result = await price(db, user, groups, paymentMethod, rewards, session);
+        totalPrice = result.total;
+        groups.forEach((group, i) => {
+          group.totalPrice = result.parts[i].total;
+          group.rewards = result.parts[i].rewards;
+        });
+      } else if (db.rewardAccounts) {
+        await account(db, user, session);
+      }
       if (totalPrice !== body.expectedTotal || meals.some(m => {
         const i = items.find(i => i.mealId === String(m._id));
         return i.price !== m.price || i.deliveryFee !== (m.deliveryFee ?? 0) || i.chefUid !== m.chef.uid;
@@ -100,7 +112,11 @@ async function placeCart(db, user, body) {
       return orders[0];
     }));
   } catch (error) {
-    if (error.code === 11000) return await replay();
+    if (error.code === 11000) {
+      const previous = await replay();
+      if (previous) return previous;
+      throw new RangeError("Another checkout is in progress. Refresh your orders.");
+    }
     throw error;
   }
 }
@@ -118,7 +134,13 @@ async function updatePayment(db, order, filter, update) {
 
 function stripeLines(orders) {
   return orders.flatMap(order => {
-    const lines = order.items.map(item => ({
+    const reduced = order.rewards?.discount || order.rewards?.points;
+    const lines = reduced && !order.rewards.foodCents ? [] : reduced ? [{
+      price_data: { currency: "usd", unit_amount: order.rewards.foodCents, product_data: {
+        name: (order.chefName || "Kitchen") + " · discounted meals",
+        description: order.items.map(i => i.quantity + " × " + i.mealName).join(", ").slice(0, 450),
+      } }, quantity: 1,
+    }] : order.items.map(item => ({
       price_data: { currency: "usd", unit_amount: Math.round(item.unitPrice * 100),
         product_data: { name: item.mealName + (item.discountPercent ? " (" + item.discountPercent + "% off)" : ""),
           images: item.mealImage ? [item.mealImage] : [], description: "Chef: " + order.chefName } },

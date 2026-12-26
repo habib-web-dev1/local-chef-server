@@ -39,6 +39,8 @@ async function renderReceipt(parts, output) {
       amount(quantity + " x " + money(item.unitPrice ?? line / quantity) +
         (item.discountPercent ? "  (" + item.discountPercent + "% off included)" : ""), line);
     }
+    if (part.rewards?.discount) amount(part.rewards.coupon || "First order", -part.rewards.discount / 100);
+    if (part.rewards?.points) amount("Points redeemed", -part.rewards.points / 100);
     amount("Delivery", part.deliveryFee || 0);
     amount("Kitchen total", part.totalPrice);
     total += Math.round(part.totalPrice * 100);

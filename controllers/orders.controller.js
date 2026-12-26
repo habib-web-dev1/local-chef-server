@@ -159,7 +159,7 @@ module.exports = (getDb) => {
               "cancelled",
             ],
           },
-        }, { projection: { cartRequest: 0, checkoutTotal: 0 } })
+        }, { projection: { cartRequest: 0, checkoutTotal: 0, "rewards.referral": 0 } })
         .sort({ createdAt: -1 })
         .toArray();
 

@@ -30,7 +30,7 @@ test("two kitchens, COD, settlement permissions and Stripe sandbox", { skip: !pr
     try { await db.dropDatabase(); } finally { await client.close(); }
   });
   const data = { client, ObjectId };
-  for (const key of ["meals", "orders", "finance", "users", "notifications"]) data[key] = db.collection(key);
+  for (const key of ["meals", "orders", "finance", "users", "notifications", "coupons", "rewardAccounts"]) data[key] = db.collection(key);
   const express = require("express");
   const app = express();
   app.use(express.json());
@@ -40,7 +40,7 @@ test("two kitchens, COD, settlement permissions and Stripe sandbox", { skip: !pr
       role: uid.startsWith("chef") ? "chef" : uid };
     next();
   };
-  for (const path of ["orders", "finance", "payment"]) {
+  for (const path of ["orders", "finance", "payment", "rewards"]) {
     app.use("/" + path, require("./routes/" + path + ".route")({ verifyToken, getDb: () => data }));
   }
   const server = app.listen(0, "127.0.0.1");
@@ -48,7 +48,7 @@ test("two kitchens, COD, settlement permissions and Stripe sandbox", { skip: !pr
   t.after(() => server.close());
   async function call(actor, path, body, expected = 200) {
     const res = await fetch("http://127.0.0.1:" + server.address().port + path, {
-      method: !body ? "GET" : ["/orders", "/payment/create-checkout-session"].includes(path) ? "POST" : "PATCH",
+      method: !body ? "GET" : ["/orders", "/payment/create-checkout-session", "/rewards/quote", "/rewards/coupons"].includes(path) ? "POST" : "PATCH",
       headers: { actor, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
@@ -95,11 +95,61 @@ test("two kitchens, COD, settlement permissions and Stripe sandbox", { skip: !pr
   await call("admin", settle, { cents: 80 });
   await call("admin", settle, { cents: 80 }, 409);
   assert.ok((await call("admin", "/finance/admin")).rows.find(r => r.id === id).settledAt);
+  await data.meals.updateMany({}, { $set: { stock: 20 } });
+  const code = "SOUP25";
+  const offer = { code, minCents: 1000, percent: 25, expiresAt: new Date(Date.now() + 86400000).toISOString() };
+  await call("user", "/rewards/coupons", offer, 403);
+  await call("admin", "/rewards/coupons", { ...offer, percent: 90 }, 400);
+  await call("admin", "/rewards/coupons", offer, 201);
+  await call("admin", "/rewards/coupons", offer, 409);
+  const wallet = uid => call(uid, "/rewards");
+  const preview = (rewards, status = 200) => call("guest", "/rewards/quote", { ...body, rewards }, status);
+  const inviter = await wallet("friend");
+  const referral = inviter.code;
+  await preview({ referral: (await wallet("guest")).code }, 400);
+  await preview({ coupon: "expired" }, 400);
+  assert.equal((await preview({ coupon: "soup25" })).total, 16);
+  await call("admin", "/rewards/coupons/" + code, { active: false });
+  await preview({ coupon: code }, 400);
+  await call("admin", "/rewards/coupons/" + code, { active: true });
+  const initial = await preview({ referral });
+  assert.equal(initial.total, 18.4);
+  const first = { ...body, requestId: String(new ObjectId()), expectedTotal: initial.total, rewards: { referral } };
+  await call("guest", "/orders", { ...first, expectedTotal: 1 }, 409);
+  await call("guest", "/orders", first, 201);
+  await call("guest", "/orders", first, 201);
+  assert.equal((await wallet("guest")).balance, 0);
+  await preview({ referral }, 400);
+  const parts = await data.orders.find({ checkoutId: first.requestId }).toArray();
+  for (const part of parts) {
+    for (const status of ["accepted", "processing", "out_for_delivery", "delivered"]) {
+      await call(part.chefUid, "/orders/" + part._id + "/status", { status, cashCollected: true, amount: 9.2 });
+    }
+  }
+  assert.equal((await wallet("friend")).balance, 100);
+  assert.equal((await wallet("guest")).balance, 114);
+  assert.match(await call("guest", "/orders/" + first.requestId + "/receipt"), /^%PDF/);
+  const rewards = { coupon: code, redeem: true };
+  const next = await preview(rewards);
+  assert.equal(next.total, 14.86);
+  const two = [1, 2].map(() => ({ ...body, expectedTotal: next.total, rewards, requestId: String(new ObjectId()) }));
+  const outcomes = await Promise.allSettled(two.map(item => call("guest", "/orders", item, 201)));
+  assert.equal(outcomes.filter(x => x.status === "fulfilled").length, 1);
+  assert.match(outcomes.find(x => x.status === "rejected").reason.message, /returned 409/);
+  assert.equal((await wallet("guest")).balance, 0);
+  await preview({ coupon: code }, 400);
+  const reserved = await data.orders.find({ userUid: "guest", status: "pending" }).toArray();
+  assert.equal(reserved.length, 2);
+  for (const [i, row] of reserved.entries()) {
+    await call("guest", "/orders/cancel/" + row._id, {});
+    assert.equal((await wallet("guest")).balance, (i+1)*57);
+  }
+  assert.equal((await preview(rewards)).total, 14.86);
   const orderId = String(new ObjectId());
-  await call("user", "/orders", { ...body, requestId: orderId, paymentMethod: "stripe" }, 201);
+  await call("user", "/orders", { ...body, requestId: orderId, paymentMethod: "stripe", rewards: { coupon: code }, expectedTotal: 16 }, 201);
   await call("user", sessionPath, { orderId });
   const row = await data.orders.findOne({ _id: new ObjectId(orderId) });
   const session = await stripe.checkout.sessions.retrieve(row.payment.checkoutSessionId);
   assert.equal(session.livemode, false);
-  try { assert.equal(session.amount_total, 2000); } finally { await stripe.checkout.sessions.expire(session.id); }
+  try { assert.equal(session.amount_total, 1600); } finally { await stripe.checkout.sessions.expire(session.id); }
 });
