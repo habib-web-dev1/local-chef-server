@@ -6,7 +6,12 @@ const validScore = [
   { $group: { _id: null, count: { $sum: 1 }, average: { $avg: "$score" } } },
 ];
 
-const reviewFilter = id => ({ $expr: { $eq: [mealKey, String(id)] } });
+const { ObjectId } = require("mongodb");
+function reviewFilter(id) {
+  const ids = ObjectId.isValid(id) ? [String(id), new ObjectId(id)] : [String(id)];
+  // Nest the alternative keys so combining this with an author's $or retains both.
+  return { $and: [{ $or: [{ foodId: { $in: ids } }, { foodId: null, mealId: { $in: ids } }] }] };
+}
 const withRatings = [
   { $lookup: {
     from: "reviews",

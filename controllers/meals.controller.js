@@ -128,15 +128,17 @@ module.exports = (getDb) => {
 
     const field = ["price", "rating", "foodName"].includes(sort) ? sort : "createdAt";
     const direction = order === "asc" ? 1 : -1;
+    const rankByReviews = field === "rating" || minRating !== undefined;
     try {
       const [results, categories, names, legacy, cuisines, diets, bounds] = await Promise.all([
         collection.aggregate([
           { $match: query },
-          ...withRatings,
+          ...(rankByReviews ? withRatings : []),
           ...(minRating === undefined ? [] : [{ $match: { rating: { $gte: Number(minRating) } } }]),
           { $facet: {
             meals: [{ $sort: { [field]: direction, _id: direction } },
-              { $skip: (pageInt - 1) * limitInt }, { $limit: limitInt }, ...withStore],
+              { $skip: (pageInt - 1) * limitInt }, { $limit: limitInt }, ...(rankByReviews ? [] : withRatings), ...withStore,
+              { $project: { ...require("./public-card"), "chef.uid": 1, rating: 1, reviewsCount: 1, deliveryZones: 1, ingredients: 1 } }],
             totals: [{ $count: "count" }],
           } },
         ]).toArray(),
@@ -162,7 +164,7 @@ module.exports = (getDb) => {
           cuisines: options(cuisines), diets: options(diets.flat()) }),
       });
     } catch (error) {
-      console.error("Error fetching all meals:", error);
+      console.error("Error fetching all meals:", error.name);
       res.status(500).send({ message: "Failed to fetch meals" });
     }
   };
@@ -182,6 +184,7 @@ module.exports = (getDb) => {
     try {
       const [meal] = await mealsCollection.aggregate([
         { $match: { _id: new ObjectId(id) } }, ...withRatings, ...withStore,
+        { $project: { ...require("./public-card"), "chef.uid": 1, rating: 1, reviewsCount: 1, deliveryZones: 1, ingredients: 1, updatedAt: 1 } },
       ]).toArray();
 
       if (!meal) {
@@ -190,7 +193,7 @@ module.exports = (getDb) => {
 
       res.send(meal);
     } catch (error) {
-      console.error("Error fetching meal details:", error);
+      console.error("Error fetching meal details:", error.name);
       res.status(500).send({ message: "Failed to fetch meal details" });
     }
   };
@@ -275,7 +278,7 @@ module.exports = (getDb) => {
       if (!result.deletedCount) return res.sendStatus(403);
       res.send({ success: true, deletedCount: result.deletedCount });
     } catch (error) {
-      console.error("Delete Error:", error);
+      console.error("Delete Error:", error.name);
       res
         .status(500)
         .send({ success: false, message: "Failed to delete meal" });
