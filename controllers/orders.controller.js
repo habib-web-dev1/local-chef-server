@@ -127,7 +127,7 @@ module.exports = (getDb) => {
       const query = { $or: [{ userUid: req.user.uid }, { userUid: null, userEmail: req.user.email }] };
 
       const orders = await db.orders
-        .find(query, { projection: { cartRequest: 0 } })
+        .find(query, { projection: { cartRequest: 0, disputeResolvedBy: 0, cashRefundRecordedBy: 0 } })
         .sort({ createdAt: -1 })
         .toArray();
 
@@ -159,7 +159,7 @@ module.exports = (getDb) => {
               "cancelled",
             ],
           },
-        }, { projection: { cartRequest: 0, checkoutTotal: 0, "rewards.referral": 0 } })
+        }, { projection: { cartRequest: 0, disputeResolvedBy: 0, cashRefundRecordedBy: 0, checkoutTotal: 0, "rewards.referral": 0 } })
         .sort({ createdAt: -1 })
         .toArray();
 

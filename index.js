@@ -94,6 +94,7 @@ async function run() {
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
 
+    app.use("/disputes", require("./disputes")(dependencies));
     app.use("/kitchens", require("./kitchens").routes(dependencies));
     operations(app, dependencies);
     app.post("/uploads/photo", ...require("./upload").upload(dependencies));

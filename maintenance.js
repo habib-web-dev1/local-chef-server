@@ -24,7 +24,7 @@ function maintenance(getDb) {
     const released = await releaseAbandoned(db);
     const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
     await require("./recovery").sweep(db, stripe.checkout.sessions, 50);
-    const pending = await db.orders.find({ status: "cancelled", "payment.status": "refund_pending" })
+    const pending = await db.orders.find({ $or: [{status:"cancelled"},{status:"delivered","dispute.state":"approved","payment.method":{$ne:"cod"}}], "payment.status": "refund_pending" })
       .sort({ updatedAt: 1 }).limit(25).toArray();
     let errors = 0;
     for (const order of pending) {

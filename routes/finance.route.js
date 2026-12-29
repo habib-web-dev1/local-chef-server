@@ -14,6 +14,7 @@ function entry(order) {
     method: order.payment?.method === "cod" ? "cod" : order.payment?.method === "stripe" ? "stripe" : "legacy",
     gross, delivery, earned, bps, fee, net: earned ? gross - fee : 0,
     settledAt: order.commissionSettlement?.at,
+    credit: order.payment?.status === "refunded" ? order.commissionSettlement?.cents || 0 : 0,
   };
 }
 
@@ -32,7 +33,7 @@ module.exports = ({ verifyToken, getDb }) => {
     const rate = await finance.findOne({ _id: "rate" });
     const rows = await orders.find(filter, { projection: {
       createdAt: 1, chefName: 1, mealName: 1, totalPrice: 1, deliveryFee: 1, status: 1,
-      commissionBps: 1, "commissionSettlement.at": 1, "payment.method": 1, "payment.status": 1,
+      commissionBps: 1, "commissionSettlement.at": 1, "commissionSettlement.cents": 1, "payment.method": 1, "payment.status": 1,
     } }).sort({ createdAt: -1 }).toArray();
     res.send({ bps: rate?.bps ?? 0, rows: rows.map(entry) });
   };

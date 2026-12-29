@@ -40,7 +40,7 @@ async function recordRefund(db, refund) {
   const status = refund.status === "succeeded" ? "refunded" :
     ["failed", "canceled"].includes(refund.status) ? "refund_failed" : "refund_pending";
   const query = {
-    _id: new db.ObjectId(id), status: "cancelled", "payment.intent": refund.payment_intent,
+    _id: new db.ObjectId(id), $or: [{status:"cancelled"},{status:"delivered","dispute.state":"approved","payment.method":{$ne:"cod"}}], "payment.intent": refund.payment_intent,
     "payment.status": "refund_pending", totalPrice: refund.amount / 100,
     "payment.refundId": { $in: [null, refund.id] },
   };
