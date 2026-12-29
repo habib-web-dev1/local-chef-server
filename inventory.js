@@ -14,6 +14,7 @@ async function reserve(db, meal, order) {
     } else if (!await db.meals.findOne({ ...filter, stock: null }, { session })) {
       return null;
     }
+    await require("./kitchens").reserveSlot(db,[order.chefUid],order,session);
     return db.orders.insertOne(order, { session });
   }));
 }

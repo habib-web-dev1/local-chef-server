@@ -74,6 +74,7 @@ async function placeCart(db, user, body) {
       const meals = await db.meals.find({ _id: { $in: items.map(i => new ObjectId(i.mealId)) } }, { session }).toArray();
       let { groups, totalPrice } = quote(items, meals);
       validateDelivery(destination, meals);
+      await require("./kitchens").reserveSlot(db,groups.map(g=>g.chefUid),destination,session);
       if (cash && groups.some(g => g.chefUid === user.uid)) throw new RangeError("You cannot collect cash for your own purchase.");
       if (body.rewards) {
         const result = await price(db, user, groups, paymentMethod, rewards, session);

@@ -62,6 +62,8 @@ async function run() {
       ObjectId: ObjectId, // Expose ObjectId utility
     };
 
+    collections.kitchens = db.collection("kitchens");
+    collections.orders.createIndex({chefUid:1,"delivery.scheduledFor":1,status:1}).catch(error=>console.error("Schedule index unavailable",error.code));
     collections.uploadUsage = db.collection("uploadUsage");
     collections.errorCounts = db.collection("errorCounts");
     const getDb = () => collections;
@@ -92,6 +94,7 @@ async function run() {
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
 
+    app.use("/kitchens", require("./kitchens").routes(dependencies));
     operations(app, dependencies);
     app.post("/uploads/photo", ...require("./upload").upload(dependencies));
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));

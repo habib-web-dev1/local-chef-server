@@ -130,6 +130,11 @@ module.exports = (getDb) => {
     const direction = order === "asc" ? 1 : -1;
     const rankByReviews = field === "rating" || minRating !== undefined;
     try {
+      if (req.query.open === "1") {
+        query["chef.uid"] = { $nin: await require("../kitchens").unavailable(getDb()) };
+        query.stock = { $ne: 0 };
+        query.status = { $in: ["available", null] };
+      }
       const [results, categories, names, legacy, cuisines, diets, bounds] = await Promise.all([
         collection.aggregate([
           { $match: query },
