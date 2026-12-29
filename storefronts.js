@@ -56,6 +56,17 @@ function profile(user, dishes, feedback, detail) {
   return { ...summary, bio: text(user.chefDetails?.bio), menu, reviews };
 }
 
+async function credentialDates(db,chefs) {
+  const approved = db.verifications ? await db.verifications.find({
+    _id:{$in:chefs.map(c=>c.uid)},state:"approved",validUntil:{$gt:new Date()}
+  },{projection:{validUntil:1,name:1}}).toArray() : [];
+  const credentials = new Map(approved.map(row=>[row._id,row]));
+  return chef => {
+    const row=credentials.get(chef.uid);
+    return row && row.name===chef.displayName ? row.validUntil : null;
+  };
+}
+
 async function storefronts(db, id) {
   const chefs = await db.users.find({ role: "chef", status: "active",
     uid: { $type: "string", $ne: "" }, ...(id ? { _id: new ObjectId(id) } : {}) },
@@ -81,15 +92,8 @@ async function storefronts(db, id) {
     if (!menus.has(dish.chef.uid)) menus.set(dish.chef.uid, []);
     menus.get(dish.chef.uid).push(dish);
   }
-  const approved = db.verifications ? await db.verifications.find({
-    _id:{$in:chefs.map(c=>c.uid)},state:"approved",validUntil:{$gt:new Date()}
-  },{projection:{validUntil:1,name:1}}).toArray() : [];
-  const credentials = new Map(approved.map(row=>[row._id,row]));
-  return chefs.map(c => {
-    const row=credentials.get(c.uid);
-    return {...profile(c, menus.get(c.uid) || [], feedback, !!id),
-      verifiedUntil:row && row.name===c.displayName ? row.validUntil : null};
-  })
+  const validUntil=await credentialDates(db,chefs);
+  return chefs.map(c => ({...profile(c, menus.get(c.uid) || [], feedback, !!id),verifiedUntil:validUntil(c)}))
     .sort((a, b) => b.rating - a.rating || b.reviewsCount - a.reviewsCount ||
       a.displayName.localeCompare(b.displayName));
 }
@@ -109,4 +113,4 @@ function handler(getDb, top = false) {
   };
 }
 
-module.exports = { withStore, handler, storefronts };
+module.exports = { credentialDates, withStore, handler, storefronts };

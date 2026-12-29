@@ -104,6 +104,7 @@ function routes({getDb,verifyToken}) {
   const report=admin=>async(req,res)=>{
     const db=getDb(), now=Date.now();
     const chefs=await db.users.find({role:"chef",status:"active",uid:{$type:"string"}},{projection:{uid:1,displayName:1}}).toArray();
+    const validUntil=await require("./storefronts").credentialDates(db,chefs);
     const keys=chefs.map(c=>c.uid);
     const plans=await db.kitchens.find({_id:{$in:keys},enabled:true}).toArray();
     const byUid=new Map(plans.map(k=>[k._id,k]));
@@ -116,7 +117,7 @@ function routes({getDb,verifyToken}) {
     res.json(chefs.map(c=>{
       const k=byUid.get(c.uid), usage=counts.get(c.uid);
       const p=k?plan(k,usage,now):{status:"Flexible",slots:[]};
-      return {id:c._id,status:p.status,next:p.slots[0],...(admin?{name:c.displayName,late:late.get(c.uid)||0,
+      return {id:c._id,verifiedUntil:validUntil(c),status:p.status,next:p.slots[0],...(admin?{name:c.displayName,late:late.get(c.uid)||0,
         booked:[...usage.values()].reduce((a,b)=>a+b,0),capacity:k?.capacity}: {})};
     }));
   };

@@ -22,7 +22,10 @@ test("private review, concurrent decisions, badge identity, revocation and resub
   const client=new MongoClient(process.env.DATABASE_URI,{serverApi:{version:"1",strict:true}});
   const tmp=client.db("qa_chef_"+new ObjectId());
   const db={users:tmp.collection("users"),verifications:tmp.collection("chefVerifications"),meals:tmp.collection("meals"),reviews:tmp.collection("reviews")};
+  db.kitchens=tmp.collection("kitchens");
+  db.orders=tmp.collection("orders");
   const app=express();
+  app.use("/kitchens",require("./kitchens").routes({getDb:()=>db,verifyToken:(req,res,next)=>next()}));
   app.use(express.json(),routes({getDb:()=>db,verifyToken:(req,res,next)=>{
     const uid=req.headers.actor;
     req.user={uid};req.dbUser={role:uid.split("-")[0],status:"active",displayName:"Sample Kitchen"};next();
@@ -58,6 +61,8 @@ test("private review, concurrent decisions, badge identity, revocation and resub
   assert.equal((await db.verifications.findOne({id})).image,undefined);
   assert.equal((await call("admin",id+"/document")).status,404);
   assert.ok((await meal()).verifiedUntil);
+  const availability=async()=> (await (await call("user","kitchens/availability")).json())[0];
+  assert.ok((await availability()).verifiedUntil);
   const cards=await storefronts(db);
   assert.ok(cards[0].verifiedUntil);
   assert.doesNotMatch(JSON.stringify(cards),/Private review|food-safety|viewers|image/);
@@ -65,6 +70,8 @@ test("private review, concurrent decisions, badge identity, revocation and resub
   assert.equal((await meal()).verifiedUntil,null);
   assert.equal((await storefronts(db))[0].verifiedUntil,null);
   assert.equal((await decide("revoked")).status,200);
+  await db.users.updateOne({uid:"chef"},{$set:{displayName:"Sample Kitchen"}});
+  assert.equal((await availability()).verifiedUntil,null);
   const second=await (await upload()).json();
   await call("admin",second.id+"/document");
   assert.equal((await call("admin",second.id,"PATCH",{state:"rejected",note:"Not readable"})).status,200);
