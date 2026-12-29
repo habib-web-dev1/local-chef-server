@@ -62,6 +62,11 @@ async function run() {
       ObjectId: ObjectId, // Expose ObjectId utility
     };
 
+    collections.verifications = db.collection("chefVerifications");
+    collections.verificationExpiry = collections.verifications.createIndex({purgeAt:1},{expireAfterSeconds:0})
+      .catch(error=>{console.error("Verification expiry index unavailable",error.code);return false;});
+    collections.verifications.createIndex({id:1},{unique:true})
+      .catch(error=>console.error("Verification index unavailable",error.code));
     collections.kitchens = db.collection("kitchens");
     collections.orders.createIndex({chefUid:1,"delivery.scheduledFor":1,status:1}).catch(error=>console.error("Schedule index unavailable",error.code));
     collections.uploadUsage = db.collection("uploadUsage");
@@ -94,6 +99,7 @@ async function run() {
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
 
+    app.use("/verification", require("./verification").routes(dependencies));
     app.use("/disputes", require("./disputes")(dependencies));
     app.use("/kitchens", require("./kitchens").routes(dependencies));
     operations(app, dependencies);

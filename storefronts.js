@@ -6,9 +6,14 @@ const withStore = [
   { $lookup: { from: "users", localField: "chef.uid", foreignField: "uid",
     pipeline: [
       { $match: { role: "chef", status: "active", uid: { $type: "string", $ne: "" } } },
-      { $project: { _id: 1, displayName: 1 } }, { $limit: 1 },
+      { $lookup: { from:"chefVerifications",localField:"uid",foreignField:"_id",as:"credential",
+        let:{name:"$displayName"},pipeline:[
+          { $match:{state:"approved",$expr:{$and:[{$gt:["$validUntil","$$NOW"]},{$eq:["$name","$$name"]}]}} },
+          { $project:{validUntil:1,_id:0} }
+        ] } },
+      { $project: { _id: 1, displayName: 1, verifiedUntil:{$first:"$credential.validUntil"} } }, { $limit: 1 },
     ], as: "store" } },
-  { $set: { storeId: { $first: "$store._id" }, storeName: { $first: "$store.displayName" } } },
+  { $set: { verifiedUntil: { $ifNull:[{$first:"$store.verifiedUntil"},null] }, storeId: { $first: "$store._id" }, storeName: { $first: "$store.displayName" } } },
   { $unset: "store" },
 ];
 
@@ -76,7 +81,15 @@ async function storefronts(db, id) {
     if (!menus.has(dish.chef.uid)) menus.set(dish.chef.uid, []);
     menus.get(dish.chef.uid).push(dish);
   }
-  return chefs.map(c => profile(c, menus.get(c.uid) || [], feedback, !!id))
+  const approved = db.verifications ? await db.verifications.find({
+    _id:{$in:chefs.map(c=>c.uid)},state:"approved",validUntil:{$gt:new Date()}
+  },{projection:{validUntil:1,name:1}}).toArray() : [];
+  const credentials = new Map(approved.map(row=>[row._id,row]));
+  return chefs.map(c => {
+    const row=credentials.get(c.uid);
+    return {...profile(c, menus.get(c.uid) || [], feedback, !!id),
+      verifiedUntil:row && row.name===c.displayName ? row.validUntil : null};
+  })
     .sort((a, b) => b.rating - a.rating || b.reviewsCount - a.reviewsCount ||
       a.displayName.localeCompare(b.displayName));
 }

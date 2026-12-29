@@ -1,0 +1,74 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {MongoClient,ObjectId}=require("mongodb");
+const {routes,normalize,view}=require("./verification");
+const {withStore,storefronts}=require("./storefronts");
+const express=require("express");
+const sharp=require("sharp");
+const fixture=()=>sharp({create:{width:420,height:320,channels:3,background:"white"}}).png().withMetadata().toBuffer();
+
+test("document conversion drops metadata and rejects malformed or mislabeled files",async()=>{
+  const bytes=await fixture();
+  const info=await sharp(await normalize(bytes,"image/png")).metadata();
+  assert.equal(info.format,"jpeg");
+  assert.equal(info.exif,undefined);
+  await assert.rejects(normalize(bytes,"image/jpeg"));
+  await assert.rejects(normalize(Buffer.from("invalid"),"image/png"));
+  assert.equal(view({state:"approved",validUntil:new Date(0)}).state,"expired");
+});
+
+test("private review, concurrent decisions, badge identity, revocation and resubmission",{skip:!process.env.TEST_VERIFICATION_DB},async t=>{
+  require("dotenv").config({quiet:true});
+  const client=new MongoClient(process.env.DATABASE_URI,{serverApi:{version:"1",strict:true}});
+  const tmp=client.db("qa_chef_"+new ObjectId());
+  const db={users:tmp.collection("users"),verifications:tmp.collection("chefVerifications"),meals:tmp.collection("meals"),reviews:tmp.collection("reviews")};
+  const app=express();
+  app.use(express.json(),routes({getDb:()=>db,verifyToken:(req,res,next)=>{
+    const uid=req.headers.actor;
+    req.user={uid};req.dbUser={role:uid.split("-")[0],status:"active",displayName:"Sample Kitchen"};next();
+  }}));
+  const server=app.listen(0,"127.0.0.1");
+  t.after(async()=>{server.close();try{await tmp.dropDatabase()}finally{await client.close()}});
+  await require("node:events").once(server,"listening");
+  const call=(actor,path="",method="GET",body)=>fetch("http://127.0.0.1:"+server.address().port+"/"+path,{method,
+    headers:{actor,"content-type":Buffer.isBuffer(body)?"image/png":"application/json"},body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
+  await db.users.insertOne({uid:"chef",role:"chef",status:"active",displayName:"Sample Kitchen"});
+  await db.meals.insertOne({chef:{uid:"chef"},verifiedUntil:new Date(Date.now()+86400000)});
+  const meal=async()=> (await db.meals.aggregate(withStore).toArray())[0];
+  assert.equal((await meal()).verifiedUntil,null);
+  const bytes=await fixture();
+  const upload=(actor="chef")=>call(actor,"mine/food-safety","POST",bytes);
+  assert.equal((await upload("user")).status,403);
+  assert.equal((await call("chef","mine/food-safety","POST",Buffer.alloc(3145729))).status,413);
+  const response=await upload();
+  assert.equal(response.status,201);
+  const {id}=await response.json();
+  assert.equal((await upload()).status,409);
+  assert.equal((await call("chef")).status,403);
+  assert.equal((await call("chef-other","mine/"+id,"DELETE")).status,409);
+  assert.equal((await call("chef",id+"/document")).status,403);
+  assert.doesNotMatch(await (await call("admin")).text(),/image|viewers|_id/);
+  const decide=(state="approved",actor="admin")=>call(actor,id,"PATCH",{state,note:"Private review note",until:new Date(Date.now()+86400000).toISOString().slice(0,10)});
+  assert.equal((await decide()).status,409);
+  const file=await call("admin",id+"/document");
+  assert.match(file.headers.get("cache-control"),/no-store/);
+  assert.equal((await sharp(Buffer.from(await file.arrayBuffer())).metadata()).format,"jpeg");
+  assert.equal((await decide("approved","admin-other")).status,409);
+  assert.deepEqual((await Promise.all([decide(),decide()])).map(r=>r.status).sort(),[200,409]);
+  assert.equal((await db.verifications.findOne({id})).image,undefined);
+  assert.equal((await call("admin",id+"/document")).status,404);
+  assert.ok((await meal()).verifiedUntil);
+  const cards=await storefronts(db);
+  assert.ok(cards[0].verifiedUntil);
+  assert.doesNotMatch(JSON.stringify(cards),/Private review|food-safety|viewers|image/);
+  await db.users.updateOne({uid:"chef"},{$set:{displayName:"Changed"}});
+  assert.equal((await meal()).verifiedUntil,null);
+  assert.equal((await storefronts(db))[0].verifiedUntil,null);
+  assert.equal((await decide("revoked")).status,200);
+  const second=await (await upload()).json();
+  await call("admin",second.id+"/document");
+  assert.equal((await call("admin",second.id,"PATCH",{state:"rejected",note:"Not readable"})).status,200);
+  const third=await (await upload()).json();
+  assert.equal((await call("chef","mine/"+third.id,"DELETE")).status,204);
+  assert.equal(await db.verifications.countDocuments(),0);
+});
