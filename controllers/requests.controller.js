@@ -56,7 +56,7 @@ module.exports = (getDb, updateMealRating) => {
         review: { _id: result.insertedId, ...newReview },
       });
     } catch (error) {
-      console.error("Error submitting review:", error);
+      console.error("Error submitting review:", error.name);
       res.status(500).send({ message: "Failed to submit review" });
     }
   };
@@ -73,7 +73,7 @@ module.exports = (getDb, updateMealRating) => {
         .toArray();
       res.send(reviews);
     } catch (error) {
-      console.error("Error fetching meal reviews:", error);
+      console.error("Error fetching meal reviews:", error.name);
       res.status(500).send({ message: "Failed to fetch reviews" });
     }
   };
@@ -89,7 +89,7 @@ module.exports = (getDb, updateMealRating) => {
         .toArray();
       res.send(reviews);
     } catch (error) {
-      console.error("Error fetching user reviews:", error);
+      console.error("Error fetching user reviews:", error.name);
       res.status(500).send({ message: "Failed to fetch reviews" });
     }
   };
@@ -142,7 +142,7 @@ module.exports = (getDb, updateMealRating) => {
 
       res.send({ message: "Review updated", review: updatedReview });
     } catch (error) {
-      console.error("Update Review Error:", error);
+      console.error("Update Review Error:", error.name);
       res.status(500).send({ message: "Update failed" });
     }
   };

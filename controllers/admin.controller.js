@@ -146,7 +146,7 @@ module.exports = (getDb) => {
       res.send({ success: true, message: `Request ${status}` });
     } catch (error) {
       if (error.message === "Request changed") return res.sendStatus(409);
-      console.error(error);
+      console.error("Request failed", error.name);
       res.status(500).send({ message: "Processing failed" });
     }
   };
@@ -215,7 +215,7 @@ module.exports = (getDb) => {
         orderStatusData,
       });
     } catch (error) {
-      console.error("Stats Error:", error);
+      console.error("Stats Error:", error.name);
       res.status(500).send({ message: "Internal Server Error" });
     }
   };

@@ -107,7 +107,7 @@ module.exports = (getDb, sessions = stripe.checkout.sessions) => {
       }
       res.send({ url: session.url });
     } catch (error) {
-      console.error("Stripe Session Error:", error.message);
+      console.error("Stripe Session Error:", error.name);
       res.status(500).send({ error: "Failed to create checkout session" });
     }
   };

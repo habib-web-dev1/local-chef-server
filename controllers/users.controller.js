@@ -55,7 +55,7 @@ module.exports = (getDb) => {
       const updatedUser = result.value || result;
       res.send({ message: "Profile updated", user: updatedUser });
     } catch (error) {
-      console.error("Update Error:", error);
+      console.error("Update Error:", error.name);
       res.status(500).send({ message: "Update failed" });
     }
   };

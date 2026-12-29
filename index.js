@@ -13,6 +13,9 @@ require("dotenv").config();
 const port = process.env.PORT || 5000;
 const uri = process.env.DATABASE_URI;
 const app = express();
+const { operations, protect, handleError } = require("./operations");
+app.disable("x-powered-by");
+app.use(protect);
 
 app.use(
   cors({
@@ -59,6 +62,8 @@ async function run() {
       ObjectId: ObjectId, // Expose ObjectId utility
     };
 
+    collections.uploadUsage = db.collection("uploadUsage");
+    collections.errorCounts = db.collection("errorCounts");
     const getDb = () => collections;
     collections.notifications.createIndex({ uid: 1, dismissed: 1, createdAt: -1, _id: -1 })
       .catch(err => console.error("Inbox index unavailable", err.code));
@@ -87,6 +92,8 @@ async function run() {
     const paymentRoutes = require("./routes/payment.route")(dependencies);
 
 
+    operations(app, dependencies);
+    app.post("/uploads/photo", ...require("./upload").upload(dependencies));
     app.use("/email", require("./routes/email.route")(db, process.env, fetch, collections));
     app.use("/inbox", require("./routes/inbox.route")(dependencies));
     app.use("/push", require("./push").routes(dependencies));
@@ -120,9 +127,9 @@ async function run() {
     app.use("/admin", adminRoutes);
     app.use("/payment", paymentRoutes); // --- Health Check Endpoint ---
 
-    // --- Start Server ---
+    app.use(handleError);
   } catch (err) {
-    console.error("MongoDB connection error:", err);
+    console.error("Server startup failed", err.name, err.code);
     process.exit(1);
   }
 }

@@ -43,7 +43,7 @@ module.exports = (getDb) => {
 
       // 2. SECOND: Now you can safely check meal.chef
       if (!meal.chef || !meal.chef.uid) {
-        console.error("DEBUG: Meal is missing chef info:", meal);
+        console.error("Incomplete chef profile");
         return res.status(400).send({
           message: "This meal has incomplete chef data and cannot be ordered.",
         });
@@ -115,7 +115,7 @@ module.exports = (getDb) => {
       });
     } catch (error) {
       if (error instanceof RangeError) return res.status(400).send({ message: error.message });
-      console.error("Error placing order:", error);
+      console.error("Error placing order:", error.name);
       res.status(500).send({ message: "Failed to place order" });
     }
   };
